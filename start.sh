@@ -11,10 +11,10 @@ for script in "$SCRIPT_DIR"/*; do
     continue
   fi
 
-  if [[ -x "$script" ]]; then
-    echo "Running: $script"
-    "$script" "$MASTER_CONTEXT"
-  else
-    echo "Skipping: $script (not executable)"
+  if [[ ! -x "$script" ]]; then
+    chmod +x "$script"
   fi
+
+  echo "Running: $script"
+  "$script" "$MASTER_CONTEXT"
 done
