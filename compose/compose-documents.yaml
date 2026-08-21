@@ -2,7 +2,7 @@
 name: atlas
 services:
   paperless-ngx:
-    image: ghcr.io/paperless-ngx/paperless-ngx:latest
+    image: ghcr.io/paperless-ngx/paperless-ngx:3.0.5
     container_name: atlas-paperless-ngx
     depends_on:
       - redis
@@ -13,6 +13,7 @@ services:
     environment:
       - PAPERLESS_ADMIN_USER=${PAPERLESS_ADMIN_USER}
       - PAPERLESS_ADMIN_PASSWORD=${PAPERLESS_ADMIN_PASSWORD}
+      - PAPERLESS_SECRET_KEY=${PAPERLESS_SECRET_KEY}
       - PAPERLESS_REDIS=redis://redis:6379
       - USERMAP_UID=${APP_UID}
       - USERMAP_GID=${APP_GID}
