@@ -3,6 +3,25 @@ MASTER_CONTEXT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/Atlas"
 
 SCRIPT_DIR="./scripts"
 
+cat <<'BANNER'
+
+    ╔═══════════════════════════════════════════════════════╗
+    ║                                                       ║
+    ║      █████╗ ████████╗██╗      █████╗ ███████╗         ║
+    ║     ██╔══██╗╚══██╔══╝██║     ██╔══██╗██╔════╝         ║
+    ║     ███████║   ██║   ██║     ███████║███████╗         ║
+    ║     ██╔══██║   ██║   ██║     ██╔══██║╚════██║         ║
+    ║     ██║  ██║   ██║   ███████╗██║  ██║███████║         ║
+    ║     ╚═╝  ╚═╝   ╚═╝   ╚══════╝╚═╝  ╚═╝╚══════╝         ║
+    ║                                                       ║
+    ║              Initializing environment...              ║
+    ║                                                       ║
+    ╚═══════════════════════════════════════════════════════╝
+
+BANNER
+
+sleep 3
+
 for script in "$SCRIPT_DIR"/*; do
   script_name="$(basename "$script")"
 
@@ -15,6 +34,11 @@ for script in "$SCRIPT_DIR"/*; do
     chmod +x "$script"
   fi
 
-  echo "Running: $script"
+  echo "------------------------------------------------------------"
+  echo ""
+  echo "Executing script ${script_name}..."
+  echo ""
+  sleep 1
   "$script" "$MASTER_CONTEXT"
 done
+
