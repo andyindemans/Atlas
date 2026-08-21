@@ -1,0 +1,38 @@
+---
+name: atlas
+services:
+  searxng:
+    image: docker.io/searxng/searxng:2026.8.21-5f4005996
+    container_name: atlas-searxng
+    volumes:
+      - "../resources/searxng/settings.yml:/etc/searxng/settings.yml:ro"
+      - "searxng_cache:/var/cache/searxng"
+    environment:
+      - SEARXNG_SECRET=${SEARXNG_SECRET:?SEARXNG_SECRET must be set in .env}
+      - FORCE_OWNERSHIP=false
+      - TZ=${SERVER_TIMEZONE}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -T 5 -O /dev/null http://localhost:8080/healthz || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.searxng.loadbalancer.server.port=8080"
+
+      - "traefik.http.routers.searxng-path.rule=PathPrefix(`/search`)"
+      - "traefik.http.routers.searxng-path.entrypoints=http"
+      - "traefik.http.routers.searxng-path.priority=100"
+      - "traefik.http.routers.searxng-path.service=searxng"
+
+      - "traefik.http.routers.searxng-path.middlewares=searxng-redirect,searxng-prefix"
+
+      - "traefik.http.middlewares.searxng-prefix.headers.customrequestheaders.X-Script-Name=/search"
+
+      - "traefik.http.middlewares.searxng-redirect.redirectregex.regex=^(https?://[^/]+)/search$$"
+      - "traefik.http.middlewares.searxng-redirect.redirectregex.replacement=$${1}/search/"
+      - "traefik.http.middlewares.searxng-redirect.redirectregex.permanent=true"
+
+      - "traefik.docker.network=${COMPOSE_NETWORK}"

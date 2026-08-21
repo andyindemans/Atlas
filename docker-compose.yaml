@@ -20,12 +20,18 @@ services:
       file: ./compose/compose-documents.yaml
       service: paperless-ngx
 
-# volumes:
-#   paperless_data: {}
+  searxng:
+    extends:
+      file: ./compose/compose-services.yaml
+      service: searxng
+
+volumes:
+  searxng_cache: {}
 
 x-includes:
   - ./compose/compose-core.yaml
   - ./compose/compose-documents.yaml
+  - ./compose/compose-services.yaml
 
 networks:
   default:

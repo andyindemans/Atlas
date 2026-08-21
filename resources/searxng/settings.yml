@@ -1,0 +1,31 @@
+# SearXNG instance settings -- overrides layered on top of the upstream defaults.
+# Reference: https://docs.searxng.org/admin/settings/
+#
+# Mounted read-only at /etc/searxng/settings.yml. Anything not listed here keeps
+# the value shipped with the pinned image, so this file stays small across upgrades.
+---
+use_default_settings: true
+
+general:
+  instance_name: "Atlas"
+  donation_url: false
+
+server:
+  # Overridden at runtime by ${SEARXNG_SECRET} from .env. The placeholder only
+  # exists so this file is still valid YAML/settings on its own.
+  secret_key: "ultrasecretkey"
+  # The rate limiter needs a valkey/redis backend; not wired up for a private instance.
+  limiter: false
+  public_instance: false
+  # Proxy result images through SearXNG instead of leaking client IPs to origins.
+  image_proxy: true
+
+search:
+  safe_search: 0
+  # Uncomment to also expose SearXNG as a JSON search API (scripts, other services):
+  # formats:
+  #   - html
+  #   - json
+
+ui:
+  query_in_title: true
