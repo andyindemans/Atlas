@@ -7,9 +7,9 @@ services:
     depends_on:
       - redis
     volumes:
-      - "../${PAPERLESS_DATA_DIR}:/usr/src/paperless/data"
-      - "../${PAPERLESS_MEDIA_DIR}:/usr/src/paperless/media"
-      - "../${PAPERLESS_CONSUME_DIR}:/usr/src/paperless/consume"
+      - "../${PAPERLESS_DATA_DIR:?PAPERLESS_DATA_DIR must be set in scripts/.env}:/usr/src/paperless/data"
+      - "../${PAPERLESS_MEDIA_DIR:?PAPERLESS_MEDIA_DIR must be set in scripts/.env}:/usr/src/paperless/media"
+      - "../${PAPERLESS_CONSUME_DIR:?PAPERLESS_CONSUME_DIR must be set in scripts/.env}:/usr/src/paperless/consume"
     environment:
       - PAPERLESS_ADMIN_USER=${PAPERLESS_ADMIN_USER}
       - PAPERLESS_ADMIN_PASSWORD=${PAPERLESS_ADMIN_PASSWORD}
