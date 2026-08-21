@@ -1,0 +1,64 @@
+---
+name: blackwell
+services:
+  traefik:
+    image: docker.io/library/traefik:v3.5.3
+    container_name: bw-traefik
+    command:
+      - "--api.insecure=false"
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.http.address=:${TRAEFIK_HTTP_PORT}"
+      - "--entrypoints.https.address=:${TRAEFIK_HTTPS_PORT}"
+    ports:
+      - "${TRAEFIK_HTTP_PORT}:${TRAEFIK_HTTP_PORT}"
+      - "${TRAEFIK_HTTPS_PORT}:${TRAEFIK_HTTPS_PORT}"
+      - "8080:8080"
+    volumes:
+      - "${DOCKER_SOCK}:/var/run/docker.sock:ro"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.traefik.rule=Host(`bw.traefik`)"
+      - "traefik.http.routers.traefik.entrypoints=http"
+      - "traefik.http.routers.traefik.service=api@internal"
+      - "traefik.http.services.traefik.loadbalancer.server.port=8080"
+    restart: unless-stopped
+
+  dozzle:
+    image: "amir20/dozzle:latest"
+    container_name: bw-dozzle
+    volumes:
+      - "${DOCKER_SOCK}:/var/run/docker.sock:ro"
+    environment:
+      - DOZZLE_BASE=/dozzle
+    ports:
+      - "9999:9999"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.dozzle.loadbalancer.server.port=8080"
+
+      - "traefik.http.routers.dozzle-path.rule=PathPrefix(`/dozzle`)"
+      - "traefik.http.routers.dozzle-path.entrypoints=http"
+      - "traefik.http.routers.dozzle-path.priority=100"
+      - "traefik.http.routers.dozzle-path.service=dozzle"
+
+      - "traefik.http.routers.dozzle-path.service=dozzle"
+      - "traefik.http.routers.dozzle-path.middlewares=dozzle-redirect"
+
+      - "traefik.http.middlewares.dozzle-redirect.redirectregex.regex=^/dozzle$"
+      - "traefik.http.middlewares.dozzle-redirect.redirectregex.replacement=/dozzle/"
+      - "traefik.http.middlewares.dozzle-redirect.redirectregex.permanent=true"
+
+      - "traefik.docker.network=${COMPOSE_NETWORK}"
+    restart: unless-stopped
+
+  redis:
+    image: redis:alpine
+    container_name: bw-redis-paperless
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+    volumes:
+    - "../resources/redis/redis.conf:/usr/local/etc/redis/redis.conf"
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+

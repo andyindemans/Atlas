@@ -1,0 +1,39 @@
+---
+services:
+  traefik:
+    extends:
+      file: ./compose/compose-core.yaml
+      service: traefik
+
+  dozzle:
+    extends:
+      file: ./compose/compose-core.yaml
+      service: dozzle
+
+  redis:
+    extends:
+      file: ./compose/compose-core.yaml
+      service: redis
+
+  paperless-ngx:
+    extends:
+      file: ./compose/compose-documents.yaml
+      service: paperless-ngx
+
+  stirling-pdf:
+    extends:
+      file: ./compose/compose-documents.yaml
+      service: stirling-pdf
+
+# volumes:
+#   paperless_data: {}
+
+x-includes:
+  - ./compose/compose-core.yaml
+  - ./compose/compose-documents.yaml
+
+networks:
+  default:
+    name: ${COMPOSE_NETWORK}
+    external: ${COMPOSE_NETWORK_EXT}
+    driver: bridge

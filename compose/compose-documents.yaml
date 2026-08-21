@@ -1,0 +1,92 @@
+---
+name: blackwell
+services:
+  paperless-ngx:
+    image: ghcr.io/paperless-ngx/paperless-ngx:latest
+    container_name: bw-paperless-ngx
+    depends_on:
+      - redis
+    volumes:
+      - "../${PAPERLESS_DATA_DIR}:/usr/src/paperless/data"
+      - "../${PAPERLESS_MEDIA_DIR}:/usr/src/paperless/media"
+      - "../${PAPERLESS_CONSUME_DIR}:/usr/src/paperless/consume"
+    environment:
+      - PAPERLESS_ADMIN_USER=${PAPERLESS_ADMIN_USER}
+      - PAPERLESS_ADMIN_PASSWORD=${PAPERLESS_ADMIN_PASSWORD}
+      - PAPERLESS_REDIS=redis://redis:6379
+      - USERMAP_UID=${APP_UID}
+      - USERMAP_GID=${APP_GID}
+      - PAPERLESS_TIME_ZONE=Europe/Berlin
+
+      - PAPERLESS_FORCE_SCRIPT_NAME=/paperless
+      - PAPERLESS_STATIC_URL=/paperless/static/
+
+      - PAPERLESS_URL=http://${SERVER_DOMAIN}
+      - PAPERLESS_CORS_ALLOWED_HOSTS=http://${SERVER_DOMAIN}
+      - PAPERLESS_CONSUMPTION_DIR=/usr/src/paperless/consume
+    healthcheck:
+      test:  ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/paperless/health/ready || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    restart: on-failure:5
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.paperless.loadbalancer.server.port=8000"
+
+      - "traefik.http.routers.paperless-path.rule=PathPrefix(`/paperless`)"
+      - "traefik.http.routers.paperless-path.entrypoints=http"
+      - "traefik.http.routers.paperless-path.priority=100"
+      - "traefik.http.routers.paperless-path.service=paperless"
+
+      - "traefik.http.routers.paperless-path.middlewares=paperless-redirect"
+      - "traefik.http.middlewares.paperless-redirect.redirectregex.regex=^/paperless$"
+      - "traefik.http.middlewares.paperless-redirect.redirectregex.replacement=/paperless/"
+      - "traefik.http.middlewares.paperless-redirect.redirectregex.permanent=true"
+
+      - "traefik.docker.network=${COMPOSE_NETWORK}"
+
+  stirling-pdf:
+    image: stirlingtools/stirling-pdf:latest
+    container_name: bw-stirling-pdf
+    volumes:
+      - "../${STIRLING_CONFIGS_DIR}:/configs"
+
+      # Watched folder pipeline: place files in input/, output/ feeds Paperless consume
+      - "../${STIRLING_PAPERLESS_WATCHED_DIR}:/pipeline/watchedFolders/paperless"
+      - "../${PAPERLESS_CONSUME_DIR}:/pipeline/watchedFolders/paperless/output"
+    environment:
+      - PUID=${APP_UID}
+      - PGID=${APP_GID}
+      - APP_ROOT_PATH=stirling
+      - SYSTEM_ROOTURIPATH=/stirling
+
+      - SECURITY_ENABLELOGIN=true
+      - SECURITY_INITIALLOGIN_USERNAME=${STIRLING_ADMIN_USER}
+      - SECURITY_INITIALLOGIN_PASSWORD=${STIRLING_ADMIN_PASSWORD}
+    ports:
+      - "8098:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/stirling || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.stirling.loadbalancer.server.port=8080"
+
+      - "traefik.http.routers.stirling-path.rule=PathPrefix(`/stirling`)"
+      - "traefik.http.routers.stirling-path.entrypoints=http"
+      - "traefik.http.routers.stirling-path.priority=100"
+      - "traefik.http.routers.stirling-path.service=stirling"
+
+      - "traefik.http.routers.stirling-path.middlewares=stirling-redirect,stirling-headers"
+      - "traefik.http.middlewares.stirling-redirect.redirectregex.regex=^/stirling$"
+      - "traefik.http.middlewares.stirling-redirect.redirectregex.replacement=/stirling/"
+      - "traefik.http.middlewares.stirling-redirect.redirectregex.permanent=true"
+      - "traefik.http.middlewares.stirling-headers.headers.customrequestheaders.X-Forwarded-Prefix=/stirling"
+      - "traefik.http.middlewares.stirling-headers.headers.customrequestheaders.X-Forwarded-Proto=http"
+
+      - "traefik.docker.network=${COMPOSE_NETWORK}"

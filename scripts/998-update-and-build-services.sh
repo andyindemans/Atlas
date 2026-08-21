@@ -1,0 +1,15 @@
+#!/bin/bash
+
+MASTER_CONTEXT="$(dirname "$1")"
+MASTER_ENV_FILE="$MASTER_CONTEXT/.env"
+MASTER_COMPOSE_FILE="$MASTER_CONTEXT/docker-compose.yaml"
+STORAGE_ENV_FILE="$(dirname "$0")/.env"
+
+cat $MASTER_ENV_FILE $STORAGE_ENV_FILE > $MASTER_CONTEXT/compose/.env
+
+ENV_FILE="$MASTER_CONTEXT/compose/.env"
+
+docker-compose -f $MASTER_COMPOSE_FILE --env-file $ENV_FILE pull
+docker-compose -f $MASTER_COMPOSE_FILE --env-file $ENV_FILE build --no-cache
+
+rm $ENV_FILE
