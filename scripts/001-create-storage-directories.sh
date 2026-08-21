@@ -25,10 +25,6 @@ declare -A DIRS=(
   ["$PAPERLESS_DATA_DIR"]="${APP_UID}:${APP_UID}"
   ["$PAPERLESS_MEDIA_DIR"]="${APP_UID}:${APP_UID}"
   ["$PAPERLESS_CONSUME_DIR"]="${APP_UID}:${APP_UID}"
-  ["$STIRLING_CONFIGS_DIR"]="${APP_UID}:${APP_UID}"
-  ["$STIRLING_PAPERLESS_WATCHED_DIR"]="${APP_UID}:${APP_UID}"
-  ["$STIRLING_PAPERLESS_WATCHED_DIR/input"]="${APP_UID}:${APP_UID}"
-  ["$STIRLING_PAPERLESS_WATCHED_DIR/output"]="${APP_UID}:${APP_UID}"
 )
 
 # Loop through directories and set them up

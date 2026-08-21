@@ -20,11 +20,6 @@ services:
       file: ./compose/compose-documents.yaml
       service: paperless-ngx
 
-  stirling-pdf:
-    extends:
-      file: ./compose/compose-documents.yaml
-      service: stirling-pdf
-
 # volumes:
 #   paperless_data: {}
 

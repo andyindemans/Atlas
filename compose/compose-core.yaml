@@ -1,9 +1,9 @@
 ---
-name: blackwell
+name: atlas
 services:
   traefik:
     image: docker.io/library/traefik:v3.5.3
-    container_name: bw-traefik
+    container_name: atlas-traefik
     command:
       - "--api.insecure=false"
       - "--providers.docker=true"
@@ -26,7 +26,7 @@ services:
 
   dozzle:
     image: "amir20/dozzle:latest"
-    container_name: bw-dozzle
+    container_name: atlas-dozzle
     volumes:
       - "${DOCKER_SOCK}:/var/run/docker.sock:ro"
     environment:
@@ -54,7 +54,7 @@ services:
 
   redis:
     image: redis:alpine
-    container_name: bw-redis-paperless
+    container_name: atlas-redis-paperless
     ports:
       - "6379:6379"
     restart: unless-stopped
