@@ -20,7 +20,24 @@ cat <<'BANNER'
 
 BANNER
 
-sleep 3
+sleep 2
+
+echo "---------------------------------------------------------------"
+echo ""
+echo "Gathering System Information..."
+echo ""
+echo "---------------------------------------------------------------"
+
+sleep 1
+
+echo "STORAGE STATUS:"
+lsblk
+echo ""
+echo "MEMORY USAGE:"
+free -m | awk '/^Mem:/ {print $3 "MB / " $2 "MB"}'
+echo ""
+
+sleep 2
 
 for script in "$SCRIPT_DIR"/*; do
   script_name="$(basename "$script")"
@@ -38,7 +55,8 @@ for script in "$SCRIPT_DIR"/*; do
   echo ""
   echo "Executing script ${script_name}..."
   echo ""
-  sleep 1
+  echo "------------------------------------------------------------"
+  sleep 2
   "$script" "$MASTER_CONTEXT"
 done
 
