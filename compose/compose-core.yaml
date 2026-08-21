@@ -2,10 +2,12 @@
 name: atlas
 services:
   traefik:
-    image: docker.io/library/traefik:v3.5.3
+    image: docker.io/library/traefik:v3.7.11
     container_name: atlas-traefik
     command:
-      - "--api.insecure=false"
+      - "--api.dashboard=true"
+      - "--api.basePath=/traefik"
+      - "--log.level=${TRAEFIK_LOG_LEVEL:-ERROR}"
       - "--providers.docker=true"
       - "--providers.docker.exposedbydefault=false"
       - "--entrypoints.http.address=:${TRAEFIK_HTTP_PORT}"
@@ -13,15 +15,21 @@ services:
     ports:
       - "${TRAEFIK_HTTP_PORT}:${TRAEFIK_HTTP_PORT}"
       - "${TRAEFIK_HTTPS_PORT}:${TRAEFIK_HTTPS_PORT}"
-      - "8080:8080"
     volumes:
       - "${DOCKER_SOCK}:/var/run/docker.sock:ro"
     labels:
       - "traefik.enable=true"
-      - "traefik.http.routers.traefik.rule=Host(`bw.traefik`)"
+
+      - "traefik.http.routers.traefik.rule=PathPrefix(`/traefik`)"
       - "traefik.http.routers.traefik.entrypoints=http"
+      - "traefik.http.routers.traefik.priority=100"
       - "traefik.http.routers.traefik.service=api@internal"
-      - "traefik.http.services.traefik.loadbalancer.server.port=8080"
+
+      # The dashboard lives at <basePath>/dashboard/ -- send bare /traefik there.
+      - "traefik.http.routers.traefik.middlewares=traefik-redirect"
+      - "traefik.http.middlewares.traefik-redirect.redirectregex.regex=^(https?://[^/]+)/traefik/?$$"
+      - "traefik.http.middlewares.traefik-redirect.redirectregex.replacement=$${1}/traefik/dashboard/"
+      - "traefik.http.middlewares.traefik-redirect.redirectregex.permanent=true"
     restart: unless-stopped
 
   dozzle:
@@ -42,11 +50,9 @@ services:
       - "traefik.http.routers.dozzle-path.priority=100"
       - "traefik.http.routers.dozzle-path.service=dozzle"
 
-      - "traefik.http.routers.dozzle-path.service=dozzle"
       - "traefik.http.routers.dozzle-path.middlewares=dozzle-redirect"
-
-      - "traefik.http.middlewares.dozzle-redirect.redirectregex.regex=^/dozzle$"
-      - "traefik.http.middlewares.dozzle-redirect.redirectregex.replacement=/dozzle/"
+      - "traefik.http.middlewares.dozzle-redirect.redirectregex.regex=^(https?://[^/]+)/dozzle$$"
+      - "traefik.http.middlewares.dozzle-redirect.redirectregex.replacement=$${1}/dozzle/"
       - "traefik.http.middlewares.dozzle-redirect.redirectregex.permanent=true"
 
       - "traefik.docker.network=${COMPOSE_NETWORK}"
