@@ -41,7 +41,4 @@ services:
       - "traefik.http.routers.paperless-path.priority=100"
       - "traefik.http.routers.paperless-path.service=paperless"
 
-      - "traefik.http.routers.paperless-path.middlewares=paperless-strip"
-      - "traefik.http.middlewares.paperless-strip.stripprefix.prefixes=/paperless"
-
       - "traefik.docker.network=${COMPOSE_NETWORK}"
