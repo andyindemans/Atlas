@@ -36,3 +36,43 @@ services:
       - "traefik.http.middlewares.searxng-redirect.redirectregex.permanent=true"
 
       - "traefik.docker.network=${COMPOSE_NETWORK}"
+
+  ollama:
+    image: docker.io/ollama/ollama:0.32.15
+    container_name: atlas-ollama
+    volumes:
+      - "../${OLLAMA_DATA_DIR:?OLLAMA_DATA_DIR must be set in scripts/.env}:/root/.ollama"
+    environment:
+      - TZ=${SERVER_TIMEZONE}
+      - OLLAMA_KEEP_ALIVE=${OLLAMA_KEEP_ALIVE:-5m}
+    healthcheck:
+      test: ["CMD-SHELL", "ollama ls >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+
+  # One-shot sidecar: makes sure every model in OLLAMA_PRELOAD_MODELS is on disk,
+  # then exits. Runs on every `up`, but only downloads what is missing.
+  ollama-init:
+    image: docker.io/ollama/ollama:0.32.15
+    container_name: atlas-ollama-init
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for model in ${OLLAMA_PRELOAD_MODELS:-qwen3.5:4b}; do
+          if ollama ls | awk 'NR>1 {print $$1}' | grep -Fxq "$$model"; then
+            echo "Model $$model is already available -- skipping download."
+          else
+            echo "Downloading model $$model ..."
+            ollama pull "$$model" || echo "WARNING: failed to pull $$model" >&2
+          fi
+        done
+        echo "Ollama model provisioning done."
+    restart: "no"

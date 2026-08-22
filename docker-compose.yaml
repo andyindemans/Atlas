@@ -25,6 +25,16 @@ services:
       file: ./compose/compose-services.yaml
       service: searxng
 
+  ollama:
+    extends:
+      file: ./compose/compose-services.yaml
+      service: ollama
+
+  ollama-init:
+    extends:
+      file: ./compose/compose-services.yaml
+      service: ollama-init
+
 volumes:
   searxng_cache: {}
 
