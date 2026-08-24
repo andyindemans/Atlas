@@ -136,7 +136,11 @@ characters; ignore them.
 
 Return exactly these fields:
 
-- "title": short human-readable title, max 8 words. No file extension.
+- "title": a specific, descriptive summary identifying the main subject or purpose \
+(max 10 words). Must include distinguishing details present in the text, such as \
+the billing period (e.g., "March 2024"), main service/product (e.g., "Fiber Internet & Mobile"), \
+or subject matter (e.g., "Annual Health Insurance Renewal"). Do not use generic \
+titles like "[Vendor] Invoice" or "Receipt". No file extension.
 - "correspondent": the organisation or person who SENT or ISSUED the document. \
 It is never the recipient. Use the plain trading name only, with no legal \
 suffixes such as Ltd, GmbH, Inc, N.V. or B.V.
