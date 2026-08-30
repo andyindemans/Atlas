@@ -12,6 +12,10 @@ services:
       - "--providers.docker.exposedbydefault=false"
       - "--entrypoints.http.address=:${TRAEFIK_HTTP_PORT}"
       - "--entrypoints.https.address=:${TRAEFIK_HTTPS_PORT}"
+
+      - "--entrypoints.http.http.redirections.entrypoint.to=https"
+      - "--entrypoints.http.http.redirections.entrypoint.scheme=https"
+      - "--entrypoints.http.http.redirections.entrypoint.permanent=true"
     ports:
       - "${TRAEFIK_HTTP_PORT}:${TRAEFIK_HTTP_PORT}"
       - "${TRAEFIK_HTTPS_PORT}:${TRAEFIK_HTTPS_PORT}"
@@ -21,7 +25,8 @@ services:
       - "traefik.enable=true"
 
       - "traefik.http.routers.traefik.rule=PathPrefix(`/traefik`)"
-      - "traefik.http.routers.traefik.entrypoints=http"
+      - "traefik.http.routers.traefik.entrypoints=https"
+      - "traefik.http.routers.traefik.tls=true"
       - "traefik.http.routers.traefik.priority=100"
       - "traefik.http.routers.traefik.service=api@internal"
 
@@ -46,7 +51,8 @@ services:
       - "traefik.http.services.dozzle.loadbalancer.server.port=8080"
 
       - "traefik.http.routers.dozzle-path.rule=PathPrefix(`/dozzle`)"
-      - "traefik.http.routers.dozzle-path.entrypoints=http"
+      - "traefik.http.routers.dozzle-path.entrypoints=https"
+      - "traefik.http.routers.dozzle-path.tls=true"
       - "traefik.http.routers.dozzle-path.priority=100"
       - "traefik.http.routers.dozzle-path.service=dozzle"
 
@@ -61,7 +67,6 @@ services:
   redis:
     image: redis:alpine
     container_name: redis-paperless
-    # No published ports: only services on ${COMPOSE_NETWORK} may reach redis.
     restart: unless-stopped
     volumes:
     - "../resources/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro"

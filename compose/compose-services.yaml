@@ -23,7 +23,8 @@ services:
       - "traefik.http.services.searxng.loadbalancer.server.port=8080"
 
       - "traefik.http.routers.searxng-path.rule=PathPrefix(`/search`)"
-      - "traefik.http.routers.searxng-path.entrypoints=http"
+      - "traefik.http.routers.searxng-path.entrypoints=https"
+      - "traefik.http.routers.searxng-path.tls=true"
       - "traefik.http.routers.searxng-path.priority=100"
       - "traefik.http.routers.searxng-path.service=searxng"
 
@@ -103,7 +104,8 @@ services:
       - "traefik.http.services.actual-budget.loadbalancer.server.port=5006"
 
       - "traefik.http.routers.actual-budget.rule=PathPrefix(`/`)"
-      - "traefik.http.routers.actual-budget.entrypoints=http"
+      - "traefik.http.routers.actual-budget.entrypoints=https"
+      - "traefik.http.routers.actual-budget.tls=true"
       - "traefik.http.routers.actual-budget.priority=1"
       - "traefik.http.routers.actual-budget.service=actual-budget"
 

@@ -23,8 +23,9 @@ services:
       - PAPERLESS_FORCE_SCRIPT_NAME=/paperless
       - PAPERLESS_STATIC_URL=/paperless/static/
 
-      - PAPERLESS_URL=http://${SERVER_DOMAIN}
-      - PAPERLESS_CORS_ALLOWED_HOSTS=http://${SERVER_DOMAIN}
+      - PAPERLESS_URL=https://${SERVER_DOMAIN}
+      - PAPERLESS_CORS_ALLOWED_HOSTS=https://${SERVER_DOMAIN}
+      - PAPERLESS_PROXY_SSL_HEADER=["HTTP_X_FORWARDED_PROTO","https"]
       - PAPERLESS_CONSUMPTION_DIR=/usr/src/paperless/consume
 
       - PAPERLESS_OCR_MODE=${PAPERLESS_OCR_MODE:-force}
@@ -52,7 +53,8 @@ services:
       - "traefik.http.services.paperless.loadbalancer.server.port=8000"
 
       - "traefik.http.routers.paperless-path.rule=PathPrefix(`/paperless`)"
-      - "traefik.http.routers.paperless-path.entrypoints=http"
+      - "traefik.http.routers.paperless-path.entrypoints=https"
+      - "traefik.http.routers.paperless-path.tls=true"
       - "traefik.http.routers.paperless-path.priority=100"
       - "traefik.http.routers.paperless-path.service=paperless"
 
