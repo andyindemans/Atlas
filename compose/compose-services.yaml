@@ -3,7 +3,7 @@ name: atlas
 services:
   searxng:
     image: docker.io/searxng/searxng:2026.8.21-5f4005996
-    container_name: atlas-searxng
+    container_name: searxng
     volumes:
       - "../resources/searxng/settings.yml:/etc/searxng/settings.yml:ro"
       - "searxng_cache:/var/cache/searxng"
@@ -39,7 +39,7 @@ services:
 
   ollama:
     image: docker.io/ollama/ollama:0.32.15
-    container_name: atlas-ollama
+    container_name: ollama
     volumes:
       - "../${OLLAMA_DATA_DIR:?OLLAMA_DATA_DIR must be set in scripts/.env}:/root/.ollama"
     environment:
@@ -57,7 +57,7 @@ services:
   # then exits. Runs on every `up`, but only downloads what is missing.
   ollama-init:
     image: docker.io/ollama/ollama:0.32.15
-    container_name: atlas-ollama-init
+    container_name: ollama-init
     depends_on:
       ollama:
         condition: service_healthy

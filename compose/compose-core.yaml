@@ -3,7 +3,7 @@ name: atlas
 services:
   traefik:
     image: docker.io/library/traefik:v3.7.11
-    container_name: atlas-traefik
+    container_name: traefik
     command:
       - "--api.dashboard=true"
       - "--api.basePath=/traefik"
@@ -34,7 +34,7 @@ services:
 
   dozzle:
     image: "amir20/dozzle:v10.7.3"
-    container_name: atlas-dozzle
+    container_name: dozzle
     volumes:
       - "${DOCKER_SOCK}:/var/run/docker.sock:ro"
     environment:
@@ -60,7 +60,7 @@ services:
 
   redis:
     image: redis:alpine
-    container_name: atlas-redis-paperless
+    container_name: redis-paperless
     # No published ports: only services on ${COMPOSE_NETWORK} may reach redis.
     restart: unless-stopped
     volumes:

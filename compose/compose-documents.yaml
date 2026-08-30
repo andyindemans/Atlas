@@ -3,7 +3,7 @@ name: atlas
 services:
   paperless-ngx:
     image: ghcr.io/paperless-ngx/paperless-ngx:3.0.5
-    container_name: atlas-paperless-ngx
+    container_name: paperless-ngx
     depends_on:
       - redis
     volumes:
