@@ -76,3 +76,35 @@ services:
         done
         echo "Ollama model provisioning done."
     restart: "no"
+
+  # Actual Budget hardcodes root-absolute asset and API paths (/static, /sync)
+  # and has no base-path setting, so it cannot sit behind a /path prefix. It is
+  # routed at the domain root instead, at the lowest priority: every other
+  # service keeps its prefix (priority 100) and Actual serves whatever is left.
+  actual-budget:
+    image: docker.io/actualbudget/actual-server:26.8.1
+    container_name: actual-budget
+    volumes:
+      - "../${ACTUAL_DATA_DIR:?ACTUAL_DATA_DIR must be set in scripts/.env}:/data"
+    environment:
+      - TZ=${SERVER_TIMEZONE}
+      - ACTUAL_PORT=5006
+      - ACTUAL_LOGIN_METHOD=${ACTUAL_LOGIN_METHOD:-password}
+      - ACTUAL_UPLOAD_FILE_SYNC_SIZE_LIMIT_MB=${ACTUAL_UPLOAD_FILE_SYNC_SIZE_LIMIT_MB:-20}
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:5006/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.actual-budget.loadbalancer.server.port=5006"
+
+      - "traefik.http.routers.actual-budget.rule=PathPrefix(`/`)"
+      - "traefik.http.routers.actual-budget.entrypoints=http"
+      - "traefik.http.routers.actual-budget.priority=1"
+      - "traefik.http.routers.actual-budget.service=actual-budget"
+
+      - "traefik.docker.network=${COMPOSE_NETWORK}"

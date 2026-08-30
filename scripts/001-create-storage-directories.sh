@@ -18,7 +18,7 @@ set -a
 . "$ENV_FILE"
 set +a
 
-for VAR in PAPERLESS_DATA_DIR PAPERLESS_MEDIA_DIR PAPERLESS_CONSUME_DIR OLLAMA_DATA_DIR APP_UID APP_GID; do
+for VAR in PAPERLESS_DATA_DIR PAPERLESS_MEDIA_DIR PAPERLESS_CONSUME_DIR OLLAMA_DATA_DIR ACTUAL_DATA_DIR APP_UID APP_GID; do
   if [ -z "${!VAR:-}" ]; then
     echo "Error: $VAR is not set in $ENV_FILE" >&2
     exit 1
@@ -56,6 +56,7 @@ DIRS=(
   "$PAPERLESS_MEDIA_DIR"
   "$PAPERLESS_CONSUME_DIR"
   "$OLLAMA_DATA_DIR"
+  "$ACTUAL_DATA_DIR"
 )
 
 # Loop through directories and set them up

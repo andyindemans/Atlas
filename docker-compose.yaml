@@ -35,6 +35,11 @@ services:
       file: ./compose/compose-services.yaml
       service: ollama-init
 
+  actual-budget:
+    extends:
+      file: ./compose/compose-services.yaml
+      service: actual-budget
+
 volumes:
   searxng_cache: {}
 
