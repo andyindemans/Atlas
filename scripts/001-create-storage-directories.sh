@@ -25,6 +25,25 @@ for VAR in PAPERLESS_DATA_DIR PAPERLESS_MEDIA_DIR PAPERLESS_CONSUME_DIR OLLAMA_D
   fi
 done
 
+# Run a command as root only when we are not already root
+run_priv() {
+  if [ "$(id -u)" -eq 0 ]; then
+    "$@"
+  elif command -v sudo >/dev/null 2>&1; then
+    sudo "$@"
+  else
+    echo "Error: '$*' needs elevated privileges but sudo is not available" >&2
+    return 1
+  fi
+}
+
+dir_is_ready() {
+  local DIR_PATH=$1 WANT_UID=$2 WANT_GID=$3
+
+  [ -d "$DIR_PATH" ] || return 1
+  [ "$(stat -c '%u:%g:%a' "$DIR_PATH")" = "$WANT_UID:$WANT_GID:755" ]
+}
+
 # Function to create a directory and set permissions
 setup_dir() {
   local REL_PATH=$1
@@ -36,15 +55,21 @@ setup_dir() {
     *)  DIR_PATH="$PROJECT_ROOT/${REL_PATH#./}" ;;
   esac
 
-  if [ -d "$DIR_PATH" ]; then
-    echo "Directory $DIR_PATH already exists. Skipping creation."
-  else
-    echo "Directory $DIR_PATH does not exist. Creating..."
-    sudo mkdir -p "$DIR_PATH" && echo "Directory $DIR_PATH created."
+  if dir_is_ready "$DIR_PATH" "$APP_UID" "$APP_GID"; then
+    echo "Directory $DIR_PATH already exists with the expected permissions. Skipping."
+    return 0
   fi
 
-  sudo chmod -R 755 "$DIR_PATH"
-  sudo chown -R "$USER_GROUP" "$DIR_PATH"
+  if [ -d "$DIR_PATH" ]; then
+    echo "Directory $DIR_PATH exists but needs its permissions corrected."
+  else
+    echo "Directory $DIR_PATH does not exist. Creating..."
+    mkdir -p "$DIR_PATH" 2>/dev/null || run_priv mkdir -p "$DIR_PATH"
+    echo "Directory $DIR_PATH created."
+  fi
+
+  chmod -R 755 "$DIR_PATH" 2>/dev/null || run_priv chmod -R 755 "$DIR_PATH"
+  chown -R "$USER_GROUP" "$DIR_PATH" 2>/dev/null || run_priv chown -R "$USER_GROUP" "$DIR_PATH"
   echo "Permissions set for $DIR_PATH with ownership $USER_GROUP"
 }
 
