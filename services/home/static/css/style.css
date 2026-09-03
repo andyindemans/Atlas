@@ -14,6 +14,8 @@
   --green: #5fb26a;
   --red: #d86b6b;
   --sidebar-w: 260px;
+  --viewport-gap: 12px;
+  --viewport-radius: 16px;
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-serif: 'Instrument Serif', 'Playfair Display', Georgia, 'Times New Roman', serif;
 }
@@ -48,7 +50,6 @@ html { scrollbar-color: var(--border-strong) var(--sidebar); scrollbar-width: th
   flex: 0 0 var(--sidebar-w);
   width: var(--sidebar-w);
   background: var(--sidebar);
-  border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   padding: 24px 12px 0;
@@ -148,17 +149,26 @@ html { scrollbar-color: var(--border-strong) var(--sidebar); scrollbar-width: th
 .status-sub { font-size: 11.5px; color: var(--fg-muted); line-height: 1.2; }
 
 /* ── Viewport ── */
-.viewport { flex: 1 1 auto; min-width: 0; position: relative; background: var(--bg); }
+.viewport {
+  flex: 1 1 auto; min-width: 0; position: relative;
+  margin: var(--viewport-gap) var(--viewport-gap) var(--viewport-gap) 0;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--viewport-radius);
+  overflow: hidden;
+}
 .viewport iframe {
   position: absolute; inset: 0;
   width: 100%; height: 100%;
   border: 0; display: block;
+  border-radius: inherit;
   background: transparent;
 }
 .viewport iframe[hidden] { display: none; }
 
 .viewport-loading {
   position: absolute; inset: 0; z-index: 5;
+  border-radius: inherit;
   display: flex; align-items: center; justify-content: center;
   background: var(--bg);
   pointer-events: none;
@@ -167,6 +177,7 @@ html { scrollbar-color: var(--border-strong) var(--sidebar); scrollbar-width: th
 
 .viewport-offline {
   position: absolute; inset: 0; z-index: 6;
+  border-radius: inherit;
   display: flex; align-items: center; justify-content: center;
   background: var(--bg); padding: 24px;
 }
@@ -208,7 +219,8 @@ html { scrollbar-color: var(--border-strong) var(--sidebar); scrollbar-width: th
 }
 @media (max-width: 600px) {
   .shell { flex-direction: column; }
-  .sidebar { flex: 0 0 auto; width: 100%; border-right: none; border-bottom: 1px solid var(--border); padding: 12px 12px 0; }
+  .sidebar { flex: 0 0 auto; width: 100%; padding: 12px 12px 0; }
+  .viewport { margin: 0 var(--viewport-gap) var(--viewport-gap); }
   .brand { margin-bottom: 12px; }
   .section-label { display: none; }
   .services { flex-direction: row; overflow-x: auto; overflow-y: hidden; gap: 4px; padding-bottom: 10px; }
