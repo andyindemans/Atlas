@@ -40,6 +40,11 @@ services:
       file: ./compose/compose-services.yaml
       service: actual-budget
 
+  calendar:
+    extends:
+      file: ./compose/compose-services.yaml
+      service: calendar
+
 volumes:
   searxng_cache: {}
 

@@ -110,3 +110,41 @@ services:
       - "traefik.http.routers.actual-budget.service=actual-budget"
 
       - "traefik.docker.network=${COMPOSE_NETWORK}"
+
+  calendar:
+    build:
+      context: ../services/calendar
+      dockerfile: Dockerfile
+    image: atlas/calendar:0.1.0
+    container_name: calendar
+    user: "${APP_UID}:${APP_GID}"
+    volumes:
+      - "../${CALENDAR_DATA_DIR:?CALENDAR_DATA_DIR must be set in scripts/.env}:/data"
+    environment:
+      - TZ=${SERVER_TIMEZONE}
+      - CALENDAR_DB_PATH=/data/calendar.db
+      - CALENDAR_BASE_PATH=/calendar
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8080/api/health', timeout=5)\" || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.calendar.loadbalancer.server.port=8080"
+
+      - "traefik.http.routers.calendar-path.rule=PathPrefix(`/calendar`)"
+      - "traefik.http.routers.calendar-path.entrypoints=https"
+      - "traefik.http.routers.calendar-path.tls=true"
+      - "traefik.http.routers.calendar-path.priority=100"
+      - "traefik.http.routers.calendar-path.service=calendar"
+
+      - "traefik.http.routers.calendar-path.middlewares=calendar-redirect"
+
+      - "traefik.http.middlewares.calendar-redirect.redirectregex.regex=^(https?://[^/]+)/calendar$$"
+      - "traefik.http.middlewares.calendar-redirect.redirectregex.replacement=$${1}/calendar/"
+      - "traefik.http.middlewares.calendar-redirect.redirectregex.permanent=true"
+
+      - "traefik.docker.network=${COMPOSE_NETWORK}"

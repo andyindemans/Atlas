@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Calendar — Atlas</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23e06c75' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='18' rx='2'/%3E%3Cline x1='16' y1='2' x2='16' y2='6'/%3E%3Cline x1='8' y1='2' x2='8' y2='6'/%3E%3Cline x1='3' y1='10' x2='21' y2='10'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="__BASE_PATH__/static/css/style.css" />
+  <script>
+    // Path prefix this instance is served under ('' when mounted at the root).
+    // Substituted by the backend; see BASE_PATH in app/main.py.
+    window.CAL_BASE = '__BASE_PATH__';
+    // Apply the saved theme before first paint to avoid a flash.
+    try { if (localStorage.getItem('cal-theme') === 'light') document.documentElement.classList.add('light'); } catch (e) {}
+  </script>
+</head>
+<body>
+  <main class="cal-window" id="calendar-window">
+    <div class="cal-window-header">
+      <h4>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        Calendar
+      </h4>
+      <button class="cal-nav cal-icon-btn" id="cal-theme-toggle" title="Switch theme" aria-label="Switch theme"></button>
+    </div>
+    <div class="cal-window-body" id="cal-body">
+      <div class="cal-loading"><div class="spinner"></div></div>
+    </div>
+  </main>
+  <script type="module" src="__BASE_PATH__/static/js/calendar.js"></script>
+</body>
+</html>
