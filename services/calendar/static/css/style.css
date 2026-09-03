@@ -1,6 +1,6 @@
 /* ── Theme tokens ── */
 :root {
-  --bg: #282c34;
+  --bg: #1a1a1a;
   --fg: #9cdef2;
   --panel: #111;
   --border: #355a66;
@@ -48,7 +48,7 @@ input, select, textarea { font-family: inherit; color: var(--fg); }
 /* ── Window (the Atlas tool-modal card, rendered full page here) ── */
 .cal-window {
   background: var(--panel);
-  border: 1px solid var(--border);
+  border: 1px solid var(--bg);
   width: min(1280px, 100%);
   height: min(900px, 100%);
   padding: 10px;
@@ -56,7 +56,7 @@ input, select, textarea { font-family: inherit; color: var(--fg); }
   flex-direction: column;
   position: relative;
   border-radius: 10px;
-  box-shadow: 0 8px 32px rgba(0,0,0,0.45);
+  box-shadow: none;
   animation: modal-enter 0.25s ease-out both;
   min-height: 0;
 }
