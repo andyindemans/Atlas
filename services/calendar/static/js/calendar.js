@@ -329,7 +329,7 @@ async function _renderMonth() {
 
   const slideClass = _slideDir > 0 ? ' cal-slide-in-right' : _slideDir < 0 ? ' cal-slide-in-left' : '';
   _slideDir = 0;
-  let h = _headerHTML() + _filtersRowHTML() + `<div class="cal-grid${slideClass}">`;
+  let h = _headerHTML() + _filtersRowHTML() + `<div class="cal-main"><div class="cal-grid${slideClass}">`;
   h += '<div class="cal-week-headers">';
   for (const wd of (_weekStartSun ? WEEKDAYS_SUN : WEEKDAYS)) h += `<div class="cal-weekday">${wd}</div>`;
   h += '</div>';
@@ -406,7 +406,8 @@ async function _renderMonth() {
     h += '</div>';
   }
   h += '</div>';
-  if (_selectedDay) h += _dayDetailHTML(_selectedDay);
+  h += _dayDetailHTML(_selectedDay || _today());
+  h += '</div>';
 
   const prevGrid = body.querySelector('.cal-grid');
   const prevScroll = prevGrid ? prevGrid.scrollTop : 0;
@@ -516,8 +517,9 @@ async function _renderWeek() {
   colsHtml += '</div>';
 
   let h = _headerHTML() + _filtersRowHTML();
-  h += `<div class="cal-wk-wrap">${railHtml}${colsHtml}</div>`;
-  if (_selectedDay) h += _dayDetailHTML(_selectedDay);
+  h += `<div class="cal-main"><div class="cal-wk-wrap">${railHtml}${colsHtml}</div>`;
+  h += _dayDetailHTML(_selectedDay || _today());
+  h += '</div>';
   body.innerHTML = h;
 
   const wrap = body.querySelector('.cal-wk-wrap');
@@ -533,7 +535,7 @@ async function _renderWeek() {
   body.querySelector('#cal-wk-zoom-out')?.addEventListener('click', () => _wkSetZoom(WEEK_HOUR_PX - 12));
   body.querySelectorAll('.cal-wk-col-head').forEach(el => el.addEventListener('click', () => {
     const d = el.dataset.date;
-    _selectedDay = _selectedDay === d ? null : d;
+    _selectedDay = d;
     _render();
   }));
   body.querySelectorAll('.cal-wk-cell').forEach(cell => cell.addEventListener('click', (e) => {
@@ -651,7 +653,7 @@ async function _renderAgenda() {
   body.querySelector('[data-cal-create-event]')?.addEventListener('click', (e) => { e.preventDefault(); _showEventForm(null); });
 }
 
-// ── Day detail panel (month + week) ──
+// ── Day detail panel (month + week, always visible to the right of the grid) ──
 
 function _eventItemHTML(ev, withDate) {
   const t = ev.all_day ? 'All day' : fmtTime(ev.dtstart) + ' – ' + fmtTime(ev.dtend);
@@ -669,8 +671,7 @@ function _eventItemHTML(ev, withDate) {
 
 function _dayDetailHTML(dateStr) {
   const isToday = dateStr === _today();
-  let h = `<div class="cal-splitter" role="separator" aria-orientation="horizontal" title="Drag to resize"><div class="cal-splitter-grip"></div></div>
-    <div class="cal-day-detail">
+  let h = `<div class="cal-day-detail">
     <div class="cal-search-wrap">
       <span class="cal-search-icon">${ICONS.search}</span>
       <input type="search" class="cal-search-input cal-day-search" id="cal-search" placeholder="Search all loaded events…" value="${esc(_searchQuery)}" />
@@ -800,7 +801,7 @@ function _wireAll(body) {
     cell.addEventListener('click', (e) => {
       if (e.target.closest('.cal-event-row')) return;
       const d = cell.dataset.date;
-      _selectedDay = _selectedDay === d ? null : d;
+      _selectedDay = d;
       _render();
     });
     cell.addEventListener('dblclick', (e) => {
@@ -824,38 +825,6 @@ function _wireAll(body) {
       if (e.key === 'Escape') { search.value = ''; _searchQuery = ''; _updateDaySearchResults(); }
     });
     if (_searchQuery) { search.focus(); search.setSelectionRange(search.value.length, search.value.length); }
-  }
-
-  // Splitter between grid and day panel — adjusts --cal-detail-h on #cal-body.
-  const splitter = body.querySelector('.cal-splitter');
-  const calBody = document.getElementById('cal-body');
-  if (splitter && calBody) {
-    const saved = parseInt(localStorage.getItem('cal-detail-h') || '', 10);
-    if (Number.isFinite(saved)) calBody.style.setProperty('--cal-detail-h', `${saved}px`);
-    let startY = 0, startH = 0;
-    const onMove = (e) => {
-      const y = e.touches ? e.touches[0].clientY : e.clientY;
-      const h = Math.max(80, Math.min(calBody.clientHeight - 160, startH + (startY - y)));
-      calBody.style.setProperty('--cal-detail-h', `${h}px`);
-    };
-    const onUp = () => {
-      splitter.classList.remove('cal-splitter-dragging');
-      const h = parseInt(getComputedStyle(calBody).getPropertyValue('--cal-detail-h'), 10);
-      if (Number.isFinite(h)) localStorage.setItem('cal-detail-h', String(h));
-      window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp);
-      window.removeEventListener('touchmove', onMove); window.removeEventListener('touchend', onUp);
-    };
-    const onDown = (e) => {
-      e.preventDefault();
-      startY = e.touches ? e.touches[0].clientY : e.clientY;
-      startH = body.querySelector('.cal-day-detail')?.getBoundingClientRect().height || 240;
-      splitter.classList.add('cal-splitter-dragging');
-      window.addEventListener('mousemove', onMove); window.addEventListener('mouseup', onUp);
-      window.addEventListener('touchmove', onMove, { passive: false }); window.addEventListener('touchend', onUp);
-    };
-    splitter.addEventListener('mousedown', onDown);
-    splitter.addEventListener('touchstart', onDown, { passive: false });
-    splitter.addEventListener('dblclick', () => { calBody.style.removeProperty('--cal-detail-h'); localStorage.removeItem('cal-detail-h'); });
   }
 }
 

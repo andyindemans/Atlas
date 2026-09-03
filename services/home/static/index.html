@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ATLAS</title>
+  <link rel="icon" href="__BASE_PATH__/static/img/logo.svg" />
+  <link rel="stylesheet" href="__BASE_PATH__/static/css/style.css" />
+  <script>
+    window.HOME_BASE = '__BASE_PATH__';
+    window.HOME_SERVICES = __SERVICES__;
+  </script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="__BASE_PATH__/" title="ATLAS">
+        <img class="brand-logo" src="__BASE_PATH__/static/img/logo.svg" alt="" width="40" height="40" />
+        <span class="brand-text">
+          <span class="brand-name">ATLAS</span>
+          <span class="brand-sub">Your cabinet</span>
+        </span>
+      </a>
+
+      <div class="section-label">Services</div>
+      <nav class="services" id="services" aria-label="Services"></nav>
+
+      <div class="sidebar-footer" id="sidebar-footer">
+        <span class="status-dot status-dot-unknown" id="status-dot"></span>
+        <span class="status-text">
+          <span class="status-title" id="status-title">Checking services…</span>
+          <span class="status-sub" id="status-sub">Just a moment</span>
+        </span>
+      </div>
+    </aside>
+
+    <main class="viewport" id="viewport">
+      <div class="viewport-loading" id="viewport-loading" hidden><div class="spinner"></div></div>
+      <div class="viewport-offline" id="viewport-offline" hidden>
+        <div class="offline-card">
+          <div class="offline-title" id="offline-title">Service unreachable</div>
+          <div class="offline-msg" id="offline-msg">It is not answering right now. It may still be starting up.</div>
+          <div class="offline-actions">
+            <button class="btn btn-primary" id="offline-retry">Retry</button>
+            <button class="btn" id="offline-dismiss">Show anyway</button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+  <script src="__BASE_PATH__/static/js/home.js"></script>
+</body>
+</html>

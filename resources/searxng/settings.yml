@@ -29,3 +29,6 @@ search:
 
 ui:
   query_in_title: true
+  # SearXNG runs inside the home dashboard's frame; external sites refuse to be
+  # framed, so results have to open in a new tab.
+  results_on_new_tab: true

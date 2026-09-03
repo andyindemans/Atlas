@@ -45,6 +45,11 @@ services:
       file: ./compose/compose-services.yaml
       service: calendar
 
+  home:
+    extends:
+      file: ./compose/compose-services.yaml
+      service: home
+
 volumes:
   searxng_cache: {}
 

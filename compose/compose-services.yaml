@@ -28,7 +28,12 @@ services:
       - "traefik.http.routers.searxng-path.priority=100"
       - "traefik.http.routers.searxng-path.service=searxng"
 
-      - "traefik.http.routers.searxng-path.middlewares=searxng-redirect,searxng-prefix"
+      - "traefik.http.routers.searxng-path.middlewares=searxng-redirect,searxng-prefix,searxng-coep"
+
+      # Framed by the home dashboard, which is cross-origin isolated (see the home
+      # service): every framed document has to carry this header or the browser
+      # refuses to load it in the frame.
+      - "traefik.http.middlewares.searxng-coep.headers.customresponseheaders.Cross-Origin-Embedder-Policy=require-corp"
 
       - "traefik.http.middlewares.searxng-prefix.headers.customrequestheaders.X-Script-Name=/search"
 
@@ -108,6 +113,11 @@ services:
       - "traefik.http.routers.actual-budget.tls=true"
       - "traefik.http.routers.actual-budget.priority=1"
       - "traefik.http.routers.actual-budget.service=actual-budget"
+      - "traefik.http.routers.actual-sw.rule=Path(`/sw.js`)"
+      - "traefik.http.routers.actual-sw.entrypoints=https"
+      - "traefik.http.routers.actual-sw.tls=true"
+      - "traefik.http.routers.actual-sw.priority=200"
+      - "traefik.http.routers.actual-sw.service=home"
 
       - "traefik.docker.network=${COMPOSE_NETWORK}"
 
@@ -141,10 +151,46 @@ services:
       - "traefik.http.routers.calendar-path.priority=100"
       - "traefik.http.routers.calendar-path.service=calendar"
 
-      - "traefik.http.routers.calendar-path.middlewares=calendar-redirect"
+      - "traefik.http.routers.calendar-path.middlewares=calendar-redirect,calendar-coep"
+      - "traefik.http.middlewares.calendar-coep.headers.customresponseheaders.Cross-Origin-Embedder-Policy=require-corp"
 
       - "traefik.http.middlewares.calendar-redirect.redirectregex.regex=^(https?://[^/]+)/calendar$$"
       - "traefik.http.middlewares.calendar-redirect.redirectregex.replacement=$${1}/calendar/"
       - "traefik.http.middlewares.calendar-redirect.redirectregex.permanent=true"
+
+      - "traefik.docker.network=${COMPOSE_NETWORK}"
+
+  home:
+    build:
+      context: ../services/home
+      dockerfile: Dockerfile
+    image: atlas/home:0.1.0
+    container_name: home
+    user: "${APP_UID}:${APP_GID}"
+    environment:
+      - TZ=${SERVER_TIMEZONE}
+      - HOME_BASE_PATH=/home
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8080/api/health', timeout=5)\" || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.home.loadbalancer.server.port=8080"
+
+      - "traefik.http.routers.home-path.rule=PathPrefix(`/home`)"
+      - "traefik.http.routers.home-path.entrypoints=https"
+      - "traefik.http.routers.home-path.tls=true"
+      - "traefik.http.routers.home-path.priority=100"
+      - "traefik.http.routers.home-path.service=home"
+
+      - "traefik.http.routers.home-path.middlewares=home-redirect"
+
+      - "traefik.http.middlewares.home-redirect.redirectregex.regex=^(https?://[^/]+)/home$$"
+      - "traefik.http.middlewares.home-redirect.redirectregex.replacement=$${1}/home/"
+      - "traefik.http.middlewares.home-redirect.redirectregex.permanent=true"
 
       - "traefik.docker.network=${COMPOSE_NETWORK}"
