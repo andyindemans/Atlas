@@ -41,6 +41,8 @@ services:
       - LLM_NUM_THREAD=${LLM_NUM_THREAD:-4}
       - LLM_CURRENCY=${LLM_CURRENCY:-EUR}
       - LLM_DRY_RUN=${LLM_DRY_RUN:-0}
+      - CALENDAR_API_URL=${CALENDAR_API_URL-http://calendar:8080}
+      - CALENDAR_NAME=${CALENDAR_NAME:-Deadlines}
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS --max-time 5 http://localhost:8000/accounts/login/ || exit 1"]
       interval: 30s

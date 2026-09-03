@@ -13,6 +13,11 @@ Extracted fields:
     total_amount    -> "Total amount"           (custom field, monetary)
     deadline        -> "Deadline"               (custom field, date, nullable)
 
+A discovered deadline is also mirrored into the Atlas calendar service as an
+all-day event, provided that service answers its health endpoint. The event
+carries the document id in its description, so re-running the script updates
+the event it already created instead of adding a second one.
+
 The model is asked for dates in dd/mm/yyyy, as those are what a European
 invoice actually prints. The Paperless API only accepts ISO-8601 dates, so
 every date is normalised to YYYY-MM-DD before it is written back.
@@ -45,7 +50,15 @@ Env vars optional:
     LLM_OVERWRITE       - 1 to overwrite values Paperless already set
     LLM_DRY_RUN         - 1 to print the JSON and the patch without writing.
                           Creates nothing: missing correspondents, document
-                          types and custom fields are only reported.
+                          types, custom fields and calendar events are only
+                          reported.
+    CALENDAR_API_URL    - default http://calendar:8080 (no /calendar prefix).
+                          Empty disables the calendar event entirely.
+    CALENDAR_NAME       - default Deadlines, the calendar the event is filed
+                          in, created on demand
+    CALENDAR_COLOR      - default #c76b6b, used only when that calendar has to
+                          be created
+    CALENDAR_TIMEOUT    - default 15, seconds to wait for the calendar service
 
 Manual run against an existing document, without touching it:
     LLM_DRY_RUN=1 PAPERLESS_TOKEN=... ./enrich.py 123
@@ -60,6 +73,7 @@ import urllib.parse
 import urllib.request
 from datetime import date
 from datetime import datetime
+from datetime import timedelta
 from decimal import Decimal
 from decimal import InvalidOperation
 from decimal import ROUND_HALF_UP
@@ -82,6 +96,19 @@ DEADLINE_FIELD = os.environ.get("LLM_DEADLINE_FIELD", "Deadline")
 OVERWRITE = os.environ.get("LLM_OVERWRITE") == "1"
 DRY_RUN = os.environ.get("LLM_DRY_RUN") == "1"
 TOKEN = os.environ.get("PAPERLESS_TOKEN", "")
+CALENDAR_API_URL = os.environ.get(
+    "CALENDAR_API_URL",
+    "http://calendar:8080",
+).rstrip("/")
+CALENDAR_NAME = os.environ.get("CALENDAR_NAME", "Deadlines").strip() or "Deadlines"
+CALENDAR_COLOR = os.environ.get("CALENDAR_COLOR", "").strip()
+CALENDAR_TIMEOUT = int(os.environ.get("CALENDAR_TIMEOUT", "15"))
+
+# Paperless' own public base URL and path prefix. Used for one thing only:
+# putting a clickable link to the document in the calendar event. No token is
+# ever attached to it, which is why the API calls above use PAPERLESS_API_URL.
+PAPERLESS_PUBLIC_URL = os.environ.get("PAPERLESS_URL", "").rstrip("/")
+PAPERLESS_SCRIPT_NAME = os.environ.get("PAPERLESS_FORCE_SCRIPT_NAME", "").rstrip("/")
 
 DOCUMENT_TYPES = [
     "Invoice",
@@ -202,6 +229,19 @@ MAX_MONETARY = Decimal("10000000000")
 
 _NUMBER_RE = re.compile(r"-?\d[\d\s.,  ']*\d|-?\d")
 _ISO_CODE_RE = re.compile(r"\b([A-Z]{3})\b")
+_HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+
+# Written as the last line of every event this script creates, and the only
+# way back from a calendar event to the document it came from: the events API
+# has no field search, so the document id travels inside the description.
+EVENT_MARKER = "paperless-document:"
+DEFAULT_CALENDAR_COLOR = "#c76b6b"
+
+# Half-width of the window searched for an event this document already has.
+# Wider than the deadline itself on purpose: when a re-run extracts a
+# different due date, the event has to be found at its old date so it can be
+# moved instead of duplicated.
+CALENDAR_WINDOW_DAYS = 365
 
 
 def log(msg):
@@ -542,6 +582,178 @@ def build_custom_fields(doc, meta):
     return [{"field": fid, "value": value} for fid, value in merged.items()]
 
 
+def calendar_api(path, method="GET", payload=None):
+    """Call the Atlas calendar API.
+
+    CALENDAR_API_URL points straight at the container, so it carries no
+    /calendar prefix: that prefix is CALENDAR_BASE_PATH, which the service
+    only needs to build the URLs it hands to a browser.
+    """
+    return request_json(
+        f"{CALENDAR_API_URL}{path}",
+        method,
+        payload,
+        timeout=CALENDAR_TIMEOUT,
+    )
+
+
+def calendar_online():
+    """True when the calendar service answers /api/health with status ok.
+
+    Asked before anything is built or written: the event is a convenience on
+    top of enrichment, so a calendar that is down, still starting or not
+    deployed at all must cost the document nothing.
+    """
+    try:
+        health = calendar_api("/api/health")
+    except (OSError, RuntimeError) as exc:
+        log(f"calendar at {CALENDAR_API_URL} is unreachable: {exc}")
+        return False
+    status = str(health.get("status") or "").casefold()
+    if status != "ok":
+        log(f"calendar at {CALENDAR_API_URL} reports status {status or '?'!r}")
+        return False
+    return True
+
+
+def get_or_create_calendar(name):
+    """Return the id ("href") of the named calendar, creating it if absent."""
+    listed = calendar_api("/api/calendar/calendars").get("calendars") or []
+    for cal in listed:
+        if (cal.get("name") or "").strip().casefold() == name.casefold():
+            return cal.get("href")
+    if DRY_RUN:
+        log(f"would create calendar: {name}")
+        return None
+    color = CALENDAR_COLOR
+    if not _HEX_COLOR_RE.match(color):
+        color = DEFAULT_CALENDAR_COLOR  # the API only accepts #rgb / #rrggbb
+    log(f"creating new calendar: {name} ({color})")
+    created = calendar_api(
+        "/api/calendar/calendars",
+        "POST",
+        {"name": name[:120], "color": color},
+    )
+    return created.get("href")
+
+
+def find_document_event(cal_id, doc_id, deadline):
+    """The event this document already has in that calendar, or None."""
+    day = date.fromisoformat(deadline)
+    query = urllib.parse.urlencode(
+        {
+            "start": (day - timedelta(days=CALENDAR_WINDOW_DAYS)).isoformat(),
+            "end": (day + timedelta(days=CALENDAR_WINDOW_DAYS)).isoformat(),
+            "calendar": cal_id,
+        },
+    )
+    marker = f"{EVENT_MARKER}{doc_id}"
+    events = calendar_api(f"/api/calendar/events?{query}").get("events") or []
+    for event in events:
+        # Whole-line match: a substring test lets doc 12 claim doc 123's event.
+        lines = (event.get("description") or "").splitlines()
+        if any(line.strip() == marker for line in lines):
+            return event
+    return None
+
+
+def document_url(doc_id):
+    """Public Paperless link to the document, or "" if the URL is unknown."""
+    if not PAPERLESS_PUBLIC_URL:
+        return ""
+    return f"{PAPERLESS_PUBLIC_URL}{PAPERLESS_SCRIPT_NAME}/documents/{doc_id}/details"
+
+
+def build_event(doc_id, meta, cal_id, deadline):
+    """Build the calendar POST/PUT body for a document's payment deadline."""
+    title = (meta.get("title") or "").strip() or f"document {doc_id}"
+    correspondent = (meta.get("correspondent") or "").strip()
+    doc_type = (meta.get("document_type") or "").strip()
+
+    summary = f"Payment due: {title}"
+    lines = []
+    if correspondent:
+        lines.append(f"Correspondent: {correspondent}")
+    if doc_type:
+        lines.append(f"Type: {doc_type}")
+
+    amount = parse_amount(meta.get("total_amount"))
+    if amount is not None:
+        currency = parse_currency(meta.get("currency"))
+        summary = f"{summary} ({currency} {amount:.2f})"
+        lines.append(f"Amount: {currency} {amount:.2f}")
+
+    url = document_url(doc_id)
+    if url:
+        lines.append(f"Document: {url}")
+    lines.append(f"{EVENT_MARKER}{doc_id}")  # keep last, see EVENT_MARKER
+
+    return {
+        # The API caps the summary at 500 characters and rejects longer ones.
+        "summary": summary[:500],
+        "dtstart": deadline,
+        # All-day, so no dtend: the API derives dtstart + 1 day. A due date is
+        # a day, not an appointment, and it stays put across timezones.
+        "all_day": True,
+        "description": "\n".join(lines),
+        "calendar_href": cal_id,
+    }
+
+
+def sync_deadline_event(doc_id, meta):
+    """Mirror a discovered payment deadline into the calendar service.
+
+    Best effort throughout: the document has already been enriched by the time
+    this runs, so every failure here is logged and swallowed rather than
+    turned into a failed consume task.
+    """
+    deadline = parse_date(meta.get("deadline"))
+    if not deadline:
+        return
+    if not CALENDAR_API_URL:
+        log("CALENDAR_API_URL is empty, not creating a calendar event")
+        return
+
+    try:
+        if not calendar_online():
+            log(f"skipping the calendar event for {deadline}")
+            return
+
+        cal_id = get_or_create_calendar(CALENDAR_NAME)
+        if not cal_id:
+            return
+
+        body = build_event(doc_id, meta, cal_id, deadline)
+        existing = find_document_event(cal_id, doc_id, deadline)
+
+        if existing:
+            uid = existing.get("series_uid") or existing.get("uid")
+            if (
+                existing.get("dtstart") == deadline
+                and existing.get("summary") == body["summary"]
+                and existing.get("description") == body["description"]
+            ):
+                log(f"calendar event {uid} already covers doc {doc_id} on {deadline}")
+                return
+            if DRY_RUN:
+                log(f"dry run, would update calendar event {uid} to {deadline}")
+                return
+            calendar_api(f"/api/calendar/events/{uid}", "PUT", body)
+            log(f"calendar event {uid} moved to {deadline}: {body['summary']!r}")
+            return
+
+        if DRY_RUN:
+            log(f"dry run, would add calendar event on {deadline}: {body['summary']!r}")
+            return
+        created = calendar_api("/api/calendar/events", "POST", body)
+        log(
+            f"calendar event added on {deadline} in {CALENDAR_NAME!r}: "
+            f"{body['summary']!r} (uid {created.get('uid')})",
+        )
+    except Exception as exc:  # noqa: BLE001
+        log(f"calendar sync failed: {type(exc).__name__}: {exc}")
+
+
 def main():
     doc_id = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("DOCUMENT_ID")
     if not doc_id:
@@ -566,14 +778,13 @@ def main():
     patch = build_patch(doc, meta)
     if not patch:
         log("nothing to update")
-        return
-
-    if DRY_RUN:
+    elif DRY_RUN:
         log(f"dry run, would patch: {json.dumps(patch, ensure_ascii=False)}")
-        return
+    else:
+        paperless(f"/api/documents/{doc_id}/", "PATCH", patch)
+        log(f"doc {doc_id} updated: {json.dumps(patch, ensure_ascii=False)}")
 
-    paperless(f"/api/documents/{doc_id}/", "PATCH", patch)
-    log(f"doc {doc_id} updated: {json.dumps(patch, ensure_ascii=False)}")
+    sync_deadline_event(doc_id, meta)
 
 
 if __name__ == "__main__":
