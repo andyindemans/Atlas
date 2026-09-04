@@ -18,7 +18,7 @@ set -a
 . "$ENV_FILE"
 set +a
 
-for VAR in PAPERLESS_DATA_DIR PAPERLESS_MEDIA_DIR PAPERLESS_CONSUME_DIR OLLAMA_DATA_DIR ACTUAL_DATA_DIR CALENDAR_DATA_DIR APP_UID APP_GID; do
+for VAR in PAPERLESS_DATA_DIR PAPERLESS_MEDIA_DIR PAPERLESS_CONSUME_DIR OLLAMA_DATA_DIR ACTUAL_DATA_DIR CALENDAR_DATA_DIR TRAEFIK_DATA_DIR APP_UID APP_GID; do
   if [ -z "${!VAR:-}" ]; then
     echo "Error: $VAR is not set in $ENV_FILE" >&2
     exit 1
@@ -90,9 +90,55 @@ for DIR in "${DIRS[@]}"; do
   setup_dir "$DIR" "$OWNERSHIP"
 done
 
+# Traefik's ACME storage is deliberately kept out of DIRS: acme.json holds the
+# Let's Encrypt account key and every issued certificate, and Traefik exits at
+# startup if the file is more permissive than 0600. setup_dir would chown it to
+# APP_UID and chmod -R 755, breaking both the privacy and that startup check.
+# Traefik runs as root in the official image, so root ownership is what it wants.
+acme_dir_is_ready() {
+  local DIR_PATH=$1
+
+  [ -d "$DIR_PATH" ] || return 1
+  [ "$(stat -c '%u:%g:%a' "$DIR_PATH")" = "0:0:700" ]
+}
+
+setup_acme_dir() {
+  local REL_PATH=$1
+  local DIR_PATH
+
+  case "$REL_PATH" in
+    /*) DIR_PATH="$REL_PATH" ;;
+    *)  DIR_PATH="$PROJECT_ROOT/${REL_PATH#./}" ;;
+  esac
+
+  # Checked before touching anything so a normal start needs no privileges.
+  if acme_dir_is_ready "$DIR_PATH"; then
+    echo "ACME storage $DIR_PATH already has the expected ownership and mode. Skipping."
+    return 0
+  fi
+
+  if [ ! -d "$DIR_PATH" ]; then
+    echo "Directory $DIR_PATH does not exist. Creating..."
+    mkdir -p "$DIR_PATH" 2>/dev/null || run_priv mkdir -p "$DIR_PATH"
+  fi
+
+  chown 0:0 "$DIR_PATH" 2>/dev/null || run_priv chown 0:0 "$DIR_PATH"
+  chmod 700 "$DIR_PATH" 2>/dev/null || run_priv chmod 700 "$DIR_PATH"
+
+  # Only reached when the mode was wrong, which is also when a restored or
+  # hand-copied acme.json is likely to be too permissive for Traefik.
+  if run_priv test -f "$DIR_PATH/acme.json"; then
+    run_priv chmod 600 "$DIR_PATH/acme.json"
+  fi
+
+  echo "ACME storage ready at $DIR_PATH (root-owned, 0700)"
+}
+
+setup_acme_dir "$TRAEFIK_DATA_DIR"
+
 # Verify directory creation and permissions
 echo "Verifying directories:"
-for DIR in "${DIRS[@]}"; do
+for DIR in "${DIRS[@]}" "$TRAEFIK_DATA_DIR"; do
   case "$DIR" in
     /*) ls -ld "$DIR" ;;
     *)  ls -ld "$PROJECT_ROOT/${DIR#./}" ;;
