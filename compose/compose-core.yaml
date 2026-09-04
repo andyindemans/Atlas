@@ -46,9 +46,13 @@ services:
 
       - "traefik.http.routers.traefik.rule=PathPrefix(`/traefik`)"
       - "traefik.http.routers.traefik.entrypoints=https"
-      - "traefik.http.routers.traefik.tls=true"
       - "traefik.http.routers.traefik.priority=100"
       - "traefik.http.routers.traefik.service=api@internal"
+
+      - "traefik.http.routers.traefik.tls=true"
+      - "traefik.http.routers.traefik.tls.certresolver=le"
+      - "traefik.http.routers.traefik.tls.domains[0].main=${SERVER_DOMAIN}"
+      - "traefik.http.routers.traefik.tls.domains[0].sans=*.${SERVER_DOMAIN}"
 
       # The dashboard lives at <basePath>/dashboard/ -- send bare /traefik there.
       - "traefik.http.routers.traefik.middlewares=traefik-redirect"
