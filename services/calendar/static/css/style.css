@@ -312,6 +312,43 @@ button.cal-event-more:hover { opacity: 1 !important; background: color-mix(in sr
 .cal-s-del { background: none; border: none; color: var(--accent); opacity: 0.75; cursor: pointer; padding: 2px; display: flex; border-radius: 4px; }
 .cal-s-del:hover { opacity: 1; background: color-mix(in srgb, var(--accent) 14%, transparent); }
 
+[hidden] { display: none !important; }
+
+/* ── Shared (ICS) calendars ── */
+.cal-settings-label svg { vertical-align: -2px; margin-left: 2px; opacity: 0.7; }
+.cal-settings-hint { font-size: 10.5px; opacity: 0.45; margin-top: 6px; line-height: 1.45; }
+#cal-sub-list { display: flex; flex-direction: column; gap: 4px; }
+.cal-sub-empty { font-size: 11px; opacity: 0.45; padding: 8px 2px; }
+.cal-sub-row { align-items: flex-start; }
+.cal-sub-row.has-error { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.cal-sub-row .cal-s-color, .cal-sub-row .cal-s-refresh, .cal-sub-row .cal-s-del { margin-top: 1px; }
+.cal-sub-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.cal-sub-status { font-size: 10px; opacity: 0.5; padding-left: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-sub-status-err { opacity: 0.95; color: var(--accent); display: flex; align-items: center; gap: 4px; }
+.cal-sub-status-err svg { flex-shrink: 0; }
+.cal-s-refresh { background: none; border: none; color: var(--fg); opacity: 0.55; cursor: pointer; padding: 2px; display: flex; border-radius: 4px; flex-shrink: 0; }
+.cal-s-refresh:hover:not(:disabled) { opacity: 1; background: color-mix(in srgb, var(--fg) 12%, transparent); }
+.cal-s-refresh:disabled { cursor: default; }
+.cal-s-refresh.cal-syncing svg { animation: spin 0.6s linear infinite; }
+
+.cal-sub-add { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 6px; background: color-mix(in srgb, var(--fg) 3%, transparent); }
+.cal-sub-add-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.cal-sub-msg { font-size: 10.5px; line-height: 1.4; padding: 2px; }
+.cal-sub-msg-err { color: var(--accent); }
+.cal-sub-msg-busy { opacity: 0.6; }
+
+/* Read-only detail view for an event from a subscribed calendar. */
+.cal-form-note-sub { gap: 5px; opacity: 0.7; }
+.cal-form-readonly .cal-input,
+.cal-form-readonly .cal-hero-time,
+.cal-form-readonly .cal-hero-date { cursor: default; }
+.cal-form-readonly .cal-input:disabled,
+.cal-form-readonly select:disabled,
+.cal-form-readonly textarea:disabled { opacity: 1; color: var(--fg); -webkit-text-fill-color: var(--fg); }
+.cal-form-readonly .note-color-picker,
+.cal-form-readonly .cal-allday-ctrl { pointer-events: none; opacity: 0.6; }
+
+
 .cal-dialog { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px 14px; width: min(400px, 100%); box-shadow: 0 8px 32px rgba(0,0,0,0.45); animation: modal-enter 0.2s ease-out both; }
 .cal-dialog-title { font-size: 14px; font-weight: 600; margin-bottom: 6px; overflow-wrap: anywhere; }
 .cal-dialog-msg { font-size: 12px; opacity: 0.65; line-height: 1.5; margin-bottom: 14px; }

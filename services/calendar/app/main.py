@@ -1,6 +1,7 @@
 """FastAPI application entry point."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -10,12 +11,16 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from .database import init_db
+from .database import SessionLocal, init_db
+from .ics import sync_due_calendars
 from .routers import calendar
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
+logger = logging.getLogger(__name__)
+
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+_SWEEP_SECONDS = 5 * 60  # how often due subscriptions are looked for
 
 
 def _base_path() -> str:
@@ -35,16 +40,51 @@ def _base_path() -> str:
 BASE_PATH = _base_path()
 
 
+def _sync_due() -> int:
+    db = SessionLocal()
+    try:
+        return sync_due_calendars(db)
+    finally:
+        db.close()
+
+
+async def _subscription_refresh_loop() -> None:
+    """Periodically pull every ICS subscription that has gone stale."""
+    # A short initial delay lets the app finish starting before the first pull.
+    await asyncio.sleep(10)
+    while True:
+        try:
+            count = await asyncio.to_thread(_sync_due)
+            if count:
+                logger.info("Refreshed %d ICS subscription(s)", count)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("ICS refresh sweep failed")
+        await asyncio.sleep(_SWEEP_SECONDS)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
-    yield
+    refresher = asyncio.create_task(_subscription_refresh_loop())
+    try:
+        yield
+    finally:
+        refresher.cancel()
+        try:
+            await refresher
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(
     title="Atlas Calendar",
-    description="Standalone calendar webservice: local calendars and events with add, edit and remove.",
-    version="0.1.0",
+    description=(
+        "Standalone calendar webservice: local calendars and events with add, edit and "
+        "remove, plus read-only subscriptions to shared ICS feeds."
+    ),
+    version="0.2.0",
     lifespan=lifespan,
     root_path=BASE_PATH,
 )

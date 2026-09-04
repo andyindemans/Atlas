@@ -40,3 +40,11 @@ class CalendarCreate(BaseModel):
 class CalendarUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=120)
     color: Optional[str] = Field(default=None, pattern=_HEX_COLOR)
+
+
+class SubscriptionCreate(BaseModel):
+    """Subscribe to a remote ICS feed. The name defaults to the feed's own."""
+
+    url: str = Field(min_length=1, max_length=2000)
+    name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    color: Optional[str] = Field(default=None, pattern=_HEX_COLOR)

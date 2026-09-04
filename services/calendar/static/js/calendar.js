@@ -9,7 +9,7 @@ import {
   esc, readableTextColor,
   ds, addDays, tzOffset, localDateOf,
   fmtTime, fmtDateLong, fmtDateShort, nowClock, uses12h, isoWeekNumber,
-  toMin, toHHMM, parseTitleTime,
+  toMin, toHHMM, parseTitleTime, fmtAgo, shortUrl,
 } from './utils.js';
 
 const API = (window.CAL_BASE || '') + '/api/calendar';
@@ -141,6 +141,13 @@ async function _prefetchAdjacent() {
   }
 }
 
+async function _refreshSubscriptions() {
+  if (!_calendars.some(c => c.read_only)) return null;
+  const data = await api('/subscriptions/refresh', { method: 'POST' });
+  _invalidateEvents();
+  return data;
+}
+
 async function _createEvent(payload) {
   const data = await api('/events', { method: 'POST', body: JSON.stringify(payload) });
   _invalidateEvents();
@@ -202,9 +209,15 @@ function _eventsForDay(dateStr) {
 
 function _eventVisible(ev) { return !_hiddenCals.has(ev.calendar_href); }
 
+function _calByHref(href) { return _calendars.find(c => c.href === href) || null; }
+
+function _writableCalendars() { return _calendars.filter(c => !c.read_only); }
+
+function _isReadOnlyEvent(ev) { return !!_calByHref(ev?.calendar_href)?.read_only; }
+
 function _calColor(ev) {
   if (ev.color) return ev.color;
-  const c = _calendars.find(x => x.href === ev.calendar_href);
+  const c = _calByHref(ev.calendar_href);
   return (c && c.color) || 'var(--accent)';
 }
 
@@ -254,13 +267,18 @@ function _renderEmpty() {
       <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:4px;">
         ${hasError
           ? '<button class="cal-btn cal-btn-primary" id="cal-empty-retry">Retry</button>'
-          : '<button class="cal-btn cal-btn-primary" id="cal-empty-new">New calendar</button>'}
+          : `<button class="cal-btn cal-btn-primary" id="cal-empty-new">New calendar</button>
+             <button class="cal-btn" id="cal-empty-sub">${ICONS.link}Add shared calendar</button>`}
       </div>
     </div>`;
   document.getElementById('cal-empty-retry')?.addEventListener('click', async () => { await _fetchCalendars(); _render(); });
   document.getElementById('cal-empty-new')?.addEventListener('click', () => {
     _showCalSettings();
     setTimeout(() => document.getElementById('cal-settings-add')?.click(), 50);
+  });
+  document.getElementById('cal-empty-sub')?.addEventListener('click', () => {
+    _showCalSettings();
+    setTimeout(() => document.getElementById('cal-sub-show')?.click(), 50);
   });
 }
 
@@ -788,12 +806,28 @@ function _wireAll(body) {
     document.getElementById('cal-sync')?.classList.add('cal-syncing');
     _invalidateEvents();
     const minSpin = new Promise(r => setTimeout(r, 700));
+    // Pull the ICS feeds first so the calendar reload sees their new events.
+    let subs = null;
+    try {
+      subs = await _refreshSubscriptions();
+    } catch (e) {
+      console.error('Calendar: subscription refresh failed', e);
+      subs = { failed: -1 };
+    }
     await Promise.all([_fetchCalendars(), minSpin]);
     _refreshing = false;
     _refreshDone = true;
     _render();
     setTimeout(() => { _refreshDone = false; _render(); }, 900);
-    toast('Calendar refreshed');
+    if (subs && subs.failed) {
+      toast(subs.failed > 0
+        ? `Calendar refreshed — ${subs.failed} shared calendar${subs.failed === 1 ? '' : 's'} failed`
+        : 'Calendar refreshed — shared calendars unreachable');
+    } else if (subs) {
+      toast(`Calendar refreshed — ${subs.refreshed} shared calendar${subs.refreshed === 1 ? '' : 's'} synced`);
+    } else {
+      toast('Calendar refreshed');
+    }
   });
 
   // Month grid: click selects a day, double-click creates an event there.
@@ -845,8 +879,12 @@ function _showEventMoreMenu(ev, anchor) {
     it.addEventListener('click', (e) => { e.stopPropagation(); _closeMenus(); onClick(); });
     return it;
   };
-  dropdown.appendChild(item(ICONS.edit, 'Edit', () => _showEventForm(ev)));
-  dropdown.appendChild(item(ICONS.trash, 'Delete', () => _confirmAndDeleteEvent(ev), true));
+  if (_isReadOnlyEvent(ev)) {
+    dropdown.appendChild(item(ICONS.globe, 'Details', () => _showEventForm(ev)));
+  } else {
+    dropdown.appendChild(item(ICONS.edit, 'Edit', () => _showEventForm(ev)));
+    dropdown.appendChild(item(ICONS.trash, 'Delete', () => _confirmAndDeleteEvent(ev), true));
+  }
   document.body.appendChild(dropdown);
 
   const rect = anchor.getBoundingClientRect();
@@ -965,14 +1003,18 @@ function _showEventForm(existing, defaults = {}) {
   let et = existing && !existing.all_day && existing.dtend ? fmtTime(existing.dtend) : (defaults.end || '10:00');
   if (existing && !existing.all_day && et === '00:00' && dEnd !== localDateOf(existing.dtend)) et = '24:00';
   const allDay = existing ? !!existing.all_day : !!(defaults.endDate && defaults.endDate !== defaults.date);
-  const calOpts = _calendars.map(c =>
+
+  const readOnly = isEdit && _isReadOnlyEvent(existing);
+  const sourceCal = readOnly ? _calByHref(existing.calendar_href) : null;
+  const writable = _writableCalendars();
+  const calOpts = writable.map(c =>
     `<option value="${esc(c.href)}" ${existing && existing.calendar_href === c.href ? 'selected' : ''}>${esc(c.name)}</option>`
   ).join('');
   const hasDetails = !!(existing && (existing.location || existing.description || existing.rrule || existing.color || isMultiDay));
-  const expanded = (isEdit && hasDetails) || !!defaults.expand;
-  const editingOccurrence = isEdit && existing.uid.includes('::');
+  const expanded = (isEdit && hasDetails) || !!defaults.expand || readOnly;
+  const editingOccurrence = isEdit && !readOnly && existing.uid.includes('::');
 
-  body.innerHTML = `<div class="cal-form cal-form-bespoke${expanded ? ' is-expanded' : ''}">
+  body.innerHTML = `<div class="cal-form cal-form-bespoke${expanded ? ' is-expanded' : ''}${readOnly ? ' cal-form-readonly' : ''}">
     <div class="cal-form-today">Today is <span>${fmtDateShort(_today())} · ${nowClock()}</span></div>
     <div class="cal-hero">
       <button type="button" class="cal-hero-time" id="cal-hero-time" title="Change time">
@@ -987,6 +1029,7 @@ function _showEventForm(existing, defaults = {}) {
       <span class="cal-title-hint" aria-hidden="true">${isEdit ? 'Event title' : 'What’s happening?'}</span>
     </div>
     ${editingOccurrence ? '<div class="cal-form-note">This event repeats — changes apply to the whole series.</div>' : ''}
+    ${readOnly ? `<div class="cal-form-note cal-form-note-sub">${ICONS.globe}From “${esc(sourceCal?.name || 'a subscribed calendar')}” — read-only</div>` : ''}
 
     <div class="cal-form-details" id="cal-form-details" aria-hidden="${expanded ? 'false' : 'true'}">
       <div class="cal-form-row">
@@ -1003,12 +1046,14 @@ function _showEventForm(existing, defaults = {}) {
         <span class="cal-form-sep">–</span>
         <input type="time" id="cal-f-end" value="${et === '24:00' ? '00:00' : et}" class="cal-input cal-input-time" />
       </div>
-      <input type="text" id="cal-f-loc" placeholder="Location" value="${esc(existing?.location || '')}" class="cal-input" />
-      <select id="cal-f-rrule" class="cal-input">
+      ${readOnly && !existing.location ? '' : `<input type="text" id="cal-f-loc" placeholder="Location" value="${esc(existing?.location || '')}" class="cal-input" />`}
+      ${readOnly && !existing.rrule ? '' : `<select id="cal-f-rrule" class="cal-input">
         ${RRULE_OPTIONS.map(o => `<option value="${o.value}" ${(existing?.rrule || '') === o.value ? 'selected' : ''}>${o.label}</option>`).join('')}
-      </select>
-      <textarea id="cal-f-desc" placeholder="Description" class="cal-input" rows="2">${esc(existing?.description || '')}</textarea>
-      <div class="cal-form-row cal-form-row-tight">
+        ${readOnly && existing.rrule && !RRULE_OPTIONS.some(o => o.value === existing.rrule)
+          ? `<option value="${esc(existing.rrule)}" selected>Repeats (${esc(existing.rrule)})</option>` : ''}
+      </select>`}
+      ${readOnly && !existing.description ? '' : `<textarea id="cal-f-desc" placeholder="Description" class="cal-input" rows="2">${esc(existing?.description || '')}</textarea>`}
+      ${readOnly ? '' : `<div class="cal-form-row cal-form-row-tight">
         <label class="cal-form-label">Color</label>
         <div class="note-color-picker" id="cal-f-colors">
           ${CAL_COLORS.map(c => {
@@ -1017,14 +1062,14 @@ function _showEventForm(existing, defaults = {}) {
             return `<span class="note-color-dot${active ? ' active' : ''}" data-color="${c.hex}" style="background:${c.hex || 'var(--border)'}" title="${c.name}"></span>`;
           }).join('')}
         </div>
-      </div>
-      ${_calendars.length > 1 ? `<div class="cal-form-row cal-form-row-tight"><label class="cal-form-label">Calendar</label><select id="cal-f-cal" class="cal-input cal-f-cal-select">${calOpts}</select></div>` : ''}
+      </div>`}
+      ${!readOnly && writable.length > 1 ? `<div class="cal-form-row cal-form-row-tight"><label class="cal-form-label">Calendar</label><select id="cal-f-cal" class="cal-input cal-f-cal-select">${calOpts}</select></div>` : ''}
     </div>
 
     <div class="cal-form-actions">
-      ${isEdit ? `<button id="cal-f-del" class="cal-btn cal-btn-danger">${ICONS.trash}Delete</button>` : ''}
-      <button id="cal-f-cancel" class="cal-btn">${ICONS.x}Cancel</button>
-      <button id="cal-f-save" class="cal-btn cal-btn-primary">${isEdit ? ICONS.check + 'Save' : ICONS.plus + 'Create'}</button>
+      ${isEdit && !readOnly ? `<button id="cal-f-del" class="cal-btn cal-btn-danger">${ICONS.trash}Delete</button>` : ''}
+      <button id="cal-f-cancel" class="cal-btn">${readOnly ? ICONS.x + 'Close' : ICONS.x + 'Cancel'}</button>
+      ${readOnly ? '' : `<button id="cal-f-save" class="cal-btn cal-btn-primary">${isEdit ? ICONS.check + 'Save' : ICONS.plus + 'Create'}</button>`}
     </div>
   </div>`;
 
@@ -1056,6 +1101,19 @@ function _showEventForm(existing, defaults = {}) {
     const c = _calendars.find(x => x.href === calSel.value);
     calSel.style.background = `color-mix(in srgb, ${(c && c.color) || 'var(--accent)'} 16%, var(--bg))`;
   };
+
+  if (readOnly) {
+    applyTint(existing?.color && CAL_COLORS.some(x => x.hex === existing.color) ? existing.color : '');
+    formEl.querySelectorAll('input, textarea, select, .cal-hero-time, .cal-hero-date')
+      .forEach(el => { el.disabled = true; el.tabIndex = -1; });
+    const close = () => { document.removeEventListener('keydown', onCloseKey); _render(); };
+    const onCloseKey = (e) => {
+      if (e.key === 'Escape' && document.body.contains(formEl) && !document.querySelector('.cal-overlay')) close();
+    };
+    document.addEventListener('keydown', onCloseKey);
+    document.getElementById('cal-f-cancel').addEventListener('click', close);
+    return;
+  }
 
   titleInput.addEventListener('focus', () => setExpanded(true), { once: true });
   titleInput.addEventListener('input', () => setExpanded(true), { once: true });
@@ -1144,7 +1202,7 @@ function _showEventForm(existing, defaults = {}) {
       description: document.getElementById('cal-f-desc').value,
       location: document.getElementById('cal-f-loc').value.trim(),
       rrule: document.getElementById('cal-f-rrule').value || '',
-      calendar_href: calSel?.value || existing?.calendar_href || _calendars[0]?.href || null,
+      calendar_href: calSel?.value || existing?.calendar_href || writable[0]?.href || null,
       color: activeDot?.dataset.color || '',
     };
     const saveBtn = document.getElementById('cal-f-save');
@@ -1177,12 +1235,37 @@ async function _showCalSettings() {
   const overlay = document.createElement('div');
   overlay.id = 'cal-settings-panel';
   overlay.className = 'cal-overlay';
-  const renderRows = () => _calendars.map(c => `
+
+  const localRow = (c) => `
     <div class="cal-settings-row" data-id="${esc(c.href)}">
       <input type="color" value="${esc(c.color || '#5b8abf')}" class="cal-s-color" title="Calendar colour" list="cal-palette" />
       <input type="text" value="${esc(c.name)}" class="cal-s-name" maxlength="120" />
       <button class="cal-s-del" title="Delete calendar">${ICONS.trash}</button>
-    </div>`).join('');
+    </div>`;
+
+  const subStatus = (c) => c.last_sync_error
+    ? `<span class="cal-sub-status cal-sub-status-err" title="${esc(c.last_sync_error)}">${ICONS.alert}${esc(c.last_sync_error)}</span>`
+    : `<span class="cal-sub-status" title="${esc(c.ics_url)}">Synced ${esc(fmtAgo(c.last_sync_at))} · ${esc(shortUrl(c.ics_url))}</span>`;
+
+  const subRow = (c) => `
+    <div class="cal-settings-row cal-sub-row${c.last_sync_error ? ' has-error' : ''}" data-id="${esc(c.href)}">
+      <input type="color" value="${esc(c.color || '#5b8abf')}" class="cal-s-color" title="Calendar colour" list="cal-palette" />
+      <div class="cal-sub-main">
+        <input type="text" value="${esc(c.name)}" class="cal-s-name" maxlength="120" />
+        ${subStatus(c)}
+      </div>
+      <button class="cal-s-refresh" title="Refresh now">${ICONS.refresh}</button>
+      <button class="cal-s-del" title="Unsubscribe">${ICONS.trash}</button>
+    </div>`;
+
+  const renderLocal = () => _writableCalendars().map(localRow).join('');
+  const renderSubs = () => {
+    const subs = _calendars.filter(c => c.read_only);
+    return subs.length
+      ? subs.map(subRow).join('')
+      : '<div class="cal-sub-empty">Subscribe to an ICS link to see someone else’s calendar here.</div>';
+  };
+
   overlay.innerHTML = `
     <div class="cal-window cal-settings-window">
       <div class="cal-window-header">
@@ -1192,9 +1275,24 @@ async function _showCalSettings() {
       <div class="cal-settings-body">
         <div>
           <div class="cal-settings-label">Your calendars</div>
-          <div id="cal-settings-list">${renderRows()}</div>
+          <div id="cal-settings-list">${renderLocal()}</div>
           <datalist id="cal-palette">${CALENDAR_PALETTE.map(c => `<option value="${c}">`).join('')}</datalist>
           <button class="cal-btn" id="cal-settings-add" style="margin-top:8px;">${ICONS.plus}New calendar</button>
+        </div>
+        <div class="cal-settings-section">
+          <div class="cal-settings-label">Shared calendars ${ICONS.globe}</div>
+          <div id="cal-sub-list">${renderSubs()}</div>
+          <div class="cal-sub-add" id="cal-sub-add" hidden>
+            <input type="url" id="cal-sub-url" class="cal-input" placeholder="https://…/calendar.ics or webcal://…" autocomplete="off" spellcheck="false" />
+            <input type="text" id="cal-sub-name" class="cal-input" placeholder="Name (optional — taken from the feed)" maxlength="120" autocomplete="off" />
+            <div class="cal-sub-msg" id="cal-sub-msg" hidden></div>
+            <div class="cal-sub-add-actions">
+              <button class="cal-btn" id="cal-sub-cancel">${ICONS.x}Cancel</button>
+              <button class="cal-btn cal-btn-primary" id="cal-sub-save">${ICONS.plus}Subscribe</button>
+            </div>
+          </div>
+          <button class="cal-btn" id="cal-sub-show" style="margin-top:8px;">${ICONS.link}Add shared calendar</button>
+          <div class="cal-settings-hint">Read-only. Paste the “secret” / ICS link from Google Calendar, Outlook, Nextcloud or any public feed.</div>
         </div>
         <div class="cal-settings-section">
           <div class="cal-settings-label">Week starts on</div>
@@ -1233,7 +1331,13 @@ async function _showCalSettings() {
   overlay.querySelector('#cal-theme-dark').addEventListener('click', () => { _setTheme(false); overlay.querySelector('#cal-theme-dark').classList.add('active'); overlay.querySelector('#cal-theme-light').classList.remove('active'); });
   overlay.querySelector('#cal-theme-light').addEventListener('click', () => { _setTheme(true); overlay.querySelector('#cal-theme-light').classList.add('active'); overlay.querySelector('#cal-theme-dark').classList.remove('active'); });
 
-  const wireRows = () => {
+  const refreshLists = () => {
+    overlay.querySelector('#cal-settings-list').innerHTML = renderLocal();
+    overlay.querySelector('#cal-sub-list').innerHTML = renderSubs();
+    wireRows();
+  };
+
+  function wireRows() {
     overlay.querySelectorAll('.cal-settings-row').forEach(row => {
       const id = row.dataset.id;
       const nameEl = row.querySelector('.cal-s-name');
@@ -1248,17 +1352,43 @@ async function _showCalSettings() {
       };
       nameEl.addEventListener('change', () => {
         const name = nameEl.value.trim();
-        if (!name) { nameEl.value = _calendars.find(c => c.href === id)?.name || ''; return; }
+        if (!name) { nameEl.value = _calByHref(id)?.name || ''; return; }
         save({ name });
       });
       nameEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') nameEl.blur(); });
       colorEl.addEventListener('change', () => save({ color: colorEl.value }));
+
+      row.querySelector('.cal-s-refresh')?.addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        btn.classList.add('cal-syncing');
+        btn.disabled = true;
+        try {
+          const data = await api(`/calendars/${encodeURIComponent(id)}/refresh`, { method: 'POST' });
+          await _fetchCalendars();
+          _invalidateEvents();
+          refreshLists();
+          _render();
+          toast(data.unchanged
+            ? 'Already up to date'
+            : `${_calByHref(id)?.name || 'Calendar'} synced — ${data.count} event${data.count === 1 ? '' : 's'}`);
+        } catch (err) {
+          btn.classList.remove('cal-syncing');
+          btn.disabled = false;
+          await _fetchCalendars();   // the failure is recorded on the calendar
+          refreshLists();
+          toast(`Refresh failed: ${err.message}`);
+        }
+      });
+
       row.querySelector('.cal-s-del').addEventListener('click', async () => {
-        const cal = _calendars.find(c => c.href === id);
+        const cal = _calByHref(id);   // re-read: a rename may have landed since wiring
+        const isSub = !!cal?.read_only;
         const ok = await _confirmDialog({
-          title: `Delete calendar "${cal?.name || ''}"?`,
-          message: 'Every event in this calendar will be deleted too.',
-          buttons: [{ label: 'Delete', value: 'yes', danger: true }, { label: 'Cancel', value: '' }],
+          title: isSub ? `Unsubscribe from "${cal?.name || ''}"?` : `Delete calendar "${cal?.name || ''}"?`,
+          message: isSub
+            ? 'Its events disappear from your calendar. The shared calendar itself is not affected.'
+            : 'Every event in this calendar will be deleted too.',
+          buttons: [{ label: isSub ? 'Unsubscribe' : 'Delete', value: 'yes', danger: true }, { label: 'Cancel', value: '' }],
         });
         if (!ok) return;
         try {
@@ -1267,14 +1397,13 @@ async function _showCalSettings() {
           localStorage.setItem('cal-hidden', JSON.stringify([..._hiddenCals]));
           await _fetchCalendars();
           _invalidateEvents();
-          overlay.querySelector('#cal-settings-list').innerHTML = renderRows();
-          wireRows();
+          refreshLists();
           _render();
-          toast('Calendar deleted');
+          toast(isSub ? 'Unsubscribed' : 'Calendar deleted');
         } catch (e) { toast(`Failed to delete calendar: ${e.message}`); }
       });
     });
-  };
+  }
   wireRows();
 
   overlay.querySelector('#cal-settings-add').addEventListener('click', async () => {
@@ -1283,14 +1412,63 @@ async function _showCalSettings() {
     try {
       await api('/calendars', { method: 'POST', body: JSON.stringify({ name: 'New calendar', color }) });
       await _fetchCalendars();
-      overlay.querySelector('#cal-settings-list').innerHTML = renderRows();
-      wireRows();
-      const rows = overlay.querySelectorAll('.cal-s-name');
+      refreshLists();
+      const rows = overlay.querySelectorAll('#cal-settings-list .cal-s-name');
       const last = rows[rows.length - 1];
       if (last) { last.focus(); last.select(); }
       _render();
     } catch (e) { toast(`Failed to create calendar: ${e.message}`); }
   });
+
+  // ── Subscribe to a shared ICS feed ──
+  const addBox = overlay.querySelector('#cal-sub-add');
+  const showBtn = overlay.querySelector('#cal-sub-show');
+  const urlEl = overlay.querySelector('#cal-sub-url');
+  const subNameEl = overlay.querySelector('#cal-sub-name');
+  const msgEl = overlay.querySelector('#cal-sub-msg');
+  const saveBtn = overlay.querySelector('#cal-sub-save');
+
+  const setMsg = (text, kind) => {
+    msgEl.hidden = !text;
+    msgEl.textContent = text || '';
+    msgEl.className = `cal-sub-msg${kind ? ` cal-sub-msg-${kind}` : ''}`;
+  };
+  const openAdd = (open) => {
+    addBox.hidden = !open;
+    showBtn.hidden = open;
+    if (open) { setMsg(''); urlEl.focus(); }
+    else { urlEl.value = ''; subNameEl.value = ''; }
+  };
+  showBtn.addEventListener('click', () => openAdd(true));
+  overlay.querySelector('#cal-sub-cancel').addEventListener('click', () => openAdd(false));
+
+  const subscribe = async () => {
+    const url = urlEl.value.trim();
+    if (!url) { setMsg('Paste the calendar’s ICS link first.', 'err'); urlEl.focus(); return; }
+    // The server fetches the feed before answering, so this can take a moment.
+    setMsg('Fetching calendar…', 'busy');
+    saveBtn.disabled = true;
+    try {
+      const body = { url };
+      const name = subNameEl.value.trim();
+      if (name) body.name = name;
+      const data = await api('/subscriptions', { method: 'POST', body: JSON.stringify(body) });
+      await _fetchCalendars();
+      _invalidateEvents();
+      openAdd(false);
+      refreshLists();
+      _render();
+      toast(`Subscribed to ${data.calendar?.name || 'calendar'} — ${data.count} event${data.count === 1 ? '' : 's'}`);
+    } catch (e) {
+      setMsg(e.message || 'Could not add that calendar.', 'err');
+    } finally {
+      saveBtn.disabled = false;
+    }
+  };
+  saveBtn.addEventListener('click', subscribe);
+  [urlEl, subNameEl].forEach(el => el.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); subscribe(); }
+  }));
 }
 
 // ── Theme ──

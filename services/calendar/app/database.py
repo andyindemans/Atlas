@@ -30,13 +30,26 @@ class TimestampMixin:
 
 
 class CalendarCal(TimestampMixin, Base):
-    """A calendar (e.g. 'Personal', 'Work')."""
+    """A calendar (e.g. 'Personal', 'Work').
+
+    A calendar with ``ics_url`` set is a *subscription*: its events are pulled
+    from a remote iCalendar feed and replaced wholesale on every sync, so it is
+    also ``read_only`` -- local edits would be lost on the next refresh.
+    """
 
     __tablename__ = "calendars"
 
     id = Column(String, primary_key=True, index=True)
     name = Column(String, nullable=False)
     color = Column(String, default="#5b8abf", nullable=False)
+
+    # ── ICS subscription (all NULL/False for local calendars) ──
+    ics_url = Column(Text, nullable=True)
+    read_only = Column(Boolean, default=False, nullable=False)
+    sync_etag = Column(String, nullable=True)          # ETag for conditional GET
+    sync_last_modified = Column(String, nullable=True)  # Last-Modified for conditional GET
+    last_sync_at = Column(DateTime, nullable=True)
+    last_sync_error = Column(Text, nullable=True)
 
     events = relationship(
         "CalendarEvent", back_populates="calendar", cascade="all, delete-orphan"
@@ -69,10 +82,36 @@ class CalendarEvent(TimestampMixin, Base):
     calendar = relationship("CalendarCal", back_populates="events")
 
 
+_ADDED_COLUMNS: dict[str, dict[str, str]] = {
+    "calendars": {
+        "ics_url": "TEXT",
+        "read_only": "BOOLEAN NOT NULL DEFAULT 0",
+        "sync_etag": "VARCHAR",
+        "sync_last_modified": "VARCHAR",
+        "last_sync_at": "DATETIME",
+        "last_sync_error": "TEXT",
+    },
+}
+
+
+def _migrate() -> None:
+    """Add any columns missing from an already-created table (SQLite)."""
+    with engine.begin() as conn:
+        for table, columns in _ADDED_COLUMNS.items():
+            rows = conn.exec_driver_sql(f"PRAGMA table_info({table})").fetchall()
+            if not rows:
+                continue  # table was just created by create_all with every column
+            present = {r[1] for r in rows}
+            for name, ddl in columns.items():
+                if name not in present:
+                    conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+
+
 def init_db() -> None:
-    """Create the database directory and all tables."""
+    """Create the database directory and all tables, then apply migrations."""
     Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
     Base.metadata.create_all(bind=engine)
+    _migrate()
 
 
 def get_db():

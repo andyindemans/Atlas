@@ -134,6 +134,10 @@ services:
       - TZ=${SERVER_TIMEZONE}
       - CALENDAR_DB_PATH=/data/calendar.db
       - CALENDAR_BASE_PATH=/calendar
+      - CALENDAR_ICS_REFRESH_MINUTES=${CALENDAR_ICS_REFRESH_MINUTES:-60}
+      - CALENDAR_ICS_ALLOW_PRIVATE=${CALENDAR_ICS_ALLOW_PRIVATE:-false}
+      - CALENDAR_ICS_TIMEOUT=${CALENDAR_ICS_TIMEOUT:-20}
+      - CALENDAR_ICS_MAX_BYTES=${CALENDAR_ICS_MAX_BYTES:-8388608}
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8080/api/health', timeout=5)\" || exit 1"]
       interval: 30s

@@ -11,6 +11,7 @@ from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session
 
 from ..database import CalendarCal, CalendarEvent, get_db
+from ..ics import IcsError, normalize_url, sync_calendar
 from ..recurrence import (
     event_to_dict,
     expand_rrule,
@@ -20,7 +21,13 @@ from ..recurrence import (
     recurrence_exdates,
     resolve_base_uid,
 )
-from ..schemas import CalendarCreate, CalendarUpdate, EventCreate, EventUpdate
+from ..schemas import (
+    CalendarCreate,
+    CalendarUpdate,
+    EventCreate,
+    EventUpdate,
+    SubscriptionCreate,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -29,13 +36,20 @@ router = APIRouter(prefix="/api/calendar", tags=["calendar"])
 DEFAULT_CALENDAR_ID = "personal"
 DEFAULT_CALENDAR_NAME = "Personal"
 DEFAULT_CALENDAR_COLOR = "#5b8abf"
+# Distinct from the local-calendar palette so subscriptions stand out.
+_SUBSCRIPTION_COLORS = ["#00bcd4", "#9c27b0", "#7c4dff", "#607d8b", "#795548"]
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────
 
 def _ensure_default_calendar(db: Session) -> CalendarCal:
-    """Return the first calendar, creating the default one when none exist."""
-    cal = db.query(CalendarCal).order_by(CalendarCal.created_at).first()
+    """Return the first writable calendar, creating the default when none exist."""
+    cal = (
+        db.query(CalendarCal)
+        .filter(CalendarCal.read_only.is_(False))
+        .order_by(CalendarCal.created_at)
+        .first()
+    )
     if cal:
         return cal
     cal = CalendarCal(id=DEFAULT_CALENDAR_ID, name=DEFAULT_CALENDAR_NAME, color=DEFAULT_CALENDAR_COLOR)
@@ -58,8 +72,26 @@ def _get_event_or_404(db: Session, uid: str) -> CalendarEvent:
     return ev
 
 
+def _assert_writable(cal: CalendarCal) -> CalendarCal:
+    if cal.read_only:
+        raise HTTPException(409, f"'{cal.name}' is a subscribed calendar and is read-only.")
+    return cal
+
+
 def _calendar_to_dict(cal: CalendarCal) -> dict:
-    return {"name": cal.name, "href": cal.id, "color": cal.color}
+    return {
+        "name": cal.name,
+        "href": cal.id,
+        "color": cal.color,
+        "read_only": bool(cal.read_only),
+        "ics_url": cal.ics_url or "",
+        "last_sync_at": cal.last_sync_at.isoformat() + "Z" if cal.last_sync_at else "",
+        "last_sync_error": cal.last_sync_error or "",
+    }
+
+
+def _sync_result_payload(cal: CalendarCal, result: dict) -> dict:
+    return {"ok": bool(result.get("ok")), **result, "calendar": _calendar_to_dict(cal)}
 
 
 # ── calendars ────────────────────────────────────────────────────────────────
@@ -97,6 +129,77 @@ def delete_calendar(cal_id: str, db: Session = Depends(get_db)):
     db.delete(cal)  # cascades to events
     db.commit()
     return {"ok": True}
+
+
+# ── ICS subscriptions ────────────────────────────────────────────────────────
+
+@router.post("/subscriptions", status_code=201)
+def create_subscription(data: SubscriptionCreate, db: Session = Depends(get_db)):
+    """Subscribe to a shared ICS feed and pull it once, synchronously.
+
+    Syncing here rather than in the background means a bad URL is reported
+    while the user is still looking at the form; the calendar is rolled back
+    so a failed subscription leaves nothing behind.
+    """
+    try:
+        url = normalize_url(data.url)
+    except IcsError as e:
+        raise HTTPException(400, str(e))
+
+    clash = db.query(CalendarCal).filter(CalendarCal.ics_url == url).first()
+    if clash:
+        raise HTTPException(409, f"Already subscribed to that feed as '{clash.name}'.")
+
+    used = {c.color for c in db.query(CalendarCal).all()}
+    color = data.color or next((c for c in _SUBSCRIPTION_COLORS if c not in used), _SUBSCRIPTION_COLORS[0])
+    cal = CalendarCal(
+        id=str(uuid.uuid4()),
+        name=(data.name or "").strip() or "Shared calendar",
+        color=color,
+        ics_url=url,
+        read_only=True,
+    )
+    db.add(cal)
+    db.commit()
+
+    result = sync_calendar(db, cal, force=True, adopt_name=not (data.name or "").strip())
+    if not result.get("ok"):
+        db.delete(cal)
+        db.commit()
+        raise HTTPException(502, result.get("error") or "Could not read that calendar feed.")
+    return _sync_result_payload(cal, result)
+
+
+@router.post("/calendars/{cal_id}/refresh")
+def refresh_subscription(cal_id: str, db: Session = Depends(get_db)):
+    """Force a resync of one subscription, ignoring the ETag cache."""
+    cal = _get_calendar_or_404(db, cal_id)
+    if not cal.ics_url:
+        raise HTTPException(400, "That calendar is not a subscription.")
+    result = sync_calendar(db, cal, force=True)
+    if not result.get("ok"):
+        raise HTTPException(502, result.get("error") or "Refresh failed.")
+    return _sync_result_payload(cal, result)
+
+
+@router.post("/subscriptions/refresh")
+def refresh_all_subscriptions(db: Session = Depends(get_db)):
+    """Resync every subscription; individual failures are reported, not raised.
+
+    This backs the header refresh button, so it uses conditional GETs: a feed
+    that answers 304 costs one round-trip and no re-parse.
+    """
+    cals = db.query(CalendarCal).filter(CalendarCal.ics_url.isnot(None)).order_by(CalendarCal.created_at).all()
+    results = []
+    for cal in cals:
+        result = sync_calendar(db, cal)
+        results.append({"href": cal.id, "name": cal.name, **result})
+    return {
+        "ok": True,
+        "refreshed": len(results),
+        "failed": sum(0 if r.get("ok") else 1 for r in results),
+        "results": results,
+    }
 
 
 # ── events ───────────────────────────────────────────────────────────────────
@@ -160,6 +263,7 @@ def create_event(data: EventCreate, db: Session = Depends(get_db)):
         cal = db.get(CalendarCal, data.calendar_href)
         if not cal:
             raise HTTPException(404, "Calendar not found")
+        _assert_writable(cal)
     if not cal:
         cal = _ensure_default_calendar(db)
 
@@ -209,6 +313,8 @@ def update_event(uid: str, data: EventUpdate, db: Session = Depends(get_db)):
     except ValueError as e:
         raise HTTPException(400, str(e))
     ev = _get_event_or_404(db, base_uid)
+    if ev.calendar is not None:
+        _assert_writable(ev.calendar)
 
     try:
         if data.summary is not None:
@@ -218,7 +324,7 @@ def update_event(uid: str, data: EventUpdate, db: Session = Depends(get_db)):
         if data.location is not None:
             ev.location = data.location
         if data.calendar_href is not None:
-            _get_calendar_or_404(db, data.calendar_href)
+            _assert_writable(_get_calendar_or_404(db, data.calendar_href))
             ev.calendar_id = data.calendar_href
         if data.dtstart is not None:
             ev.dtstart, s_utc = parse_dt_pair(data.dtstart)
@@ -262,6 +368,8 @@ def delete_event(uid: str, scope: str = "series", db: Session = Depends(get_db))
     except ValueError as e:
         raise HTTPException(400, str(e))
     ev = _get_event_or_404(db, base_uid)
+    if ev.calendar is not None:
+        _assert_writable(ev.calendar)
 
     is_occurrence_delete = scope in {"occurrence", "instance"} and "::" in uid and bool(ev.rrule)
     if is_occurrence_delete:
