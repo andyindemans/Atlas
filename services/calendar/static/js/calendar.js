@@ -292,25 +292,30 @@ function _titleText() {
 }
 
 function _headerHTML() {
-  return `<div class="cal-toolbar">
-    <div class="cal-toolbar-nav">
-      <button class="cal-nav" id="cal-prev" title="Previous">&larr;</button>
-      <button class="cal-nav cal-today-btn" id="cal-today">Today</button>
-      <span class="cal-title">${_titleText()}</span>
-      <button class="cal-nav" id="cal-next" title="Next">&rarr;</button>
-    </div>
-    <div class="cal-toolbar-right">
-      <div class="cal-view-toggle">
-        ${['week', 'month', 'year', 'agenda'].map(v =>
-          `<button class="cal-view-btn${_view === v ? ' active' : ''}" data-view="${v}">${v[0].toUpperCase() + v.slice(1)}</button>`
-        ).join('')}
+  return `<header class="cal-header">
+    <div class="cal-toolbar">
+      <div class="cal-toolbar-nav">
+        <span class="cal-title">${_titleText()}</span>
+        <span class="cal-step">
+          <button class="cal-nav cal-step-btn" id="cal-prev" title="Previous">${ICONS.chevronLeft}</button>
+          <button class="cal-nav cal-step-btn" id="cal-next" title="Next">${ICONS.chevronRight}</button>
+        </span>
+        <button class="cal-nav cal-today-btn" id="cal-today">Today</button>
       </div>
-      <button class="cal-nav cal-icon-btn" id="cal-settings" title="Calendar settings">${ICONS.gear}</button>
-      <button class="cal-nav cal-icon-btn${_refreshing ? ' cal-syncing' : ''}${_refreshDone ? ' cal-sync-done' : ''}" id="cal-sync" title="Refresh">${_refreshDone ? ICONS.check : ICONS.refresh}</button>
-      ${_filtersToggleHTML()}
-      <button class="cal-add-btn cal-add-btn-text" id="cal-add" title="New event"><span class="cal-add-plus">+</span><span class="cal-add-label">New</span></button>
+      <div class="cal-toolbar-right">
+        <div class="cal-view-toggle">
+          ${['week', 'month', 'year', 'agenda'].map(v =>
+            `<button class="cal-view-btn${_view === v ? ' active' : ''}" data-view="${v}">${v[0].toUpperCase() + v.slice(1)}</button>`
+          ).join('')}
+        </div>
+        <button class="cal-nav cal-icon-btn" id="cal-settings" title="Calendar settings">${ICONS.gear}</button>
+        <button class="cal-nav cal-icon-btn${_refreshing ? ' cal-syncing' : ''}${_refreshDone ? ' cal-sync-done' : ''}" id="cal-sync" title="Refresh">${_refreshDone ? ICONS.check : ICONS.refresh}</button>
+        ${_filtersToggleHTML()}
+        <button class="cal-add-btn cal-add-btn-text" id="cal-add" title="New event"><span class="cal-add-plus">+</span><span class="cal-add-label">New</span></button>
+      </div>
     </div>
-  </div>`;
+    ${_filtersRowHTML()}
+  </header>`;
 }
 
 function _filtersData() {
@@ -347,7 +352,7 @@ async function _renderMonth() {
 
   const slideClass = _slideDir > 0 ? ' cal-slide-in-right' : _slideDir < 0 ? ' cal-slide-in-left' : '';
   _slideDir = 0;
-  let h = _headerHTML() + _filtersRowHTML() + `<div class="cal-main"><div class="cal-grid${slideClass}">`;
+  let h = _headerHTML() + `<div class="cal-main"><div class="cal-grid${slideClass}">`;
   h += '<div class="cal-week-headers">';
   for (const wd of (_weekStartSun ? WEEKDAYS_SUN : WEEKDAYS)) h += `<div class="cal-weekday">${wd}</div>`;
   h += '</div>';
@@ -534,7 +539,7 @@ async function _renderWeek() {
   }
   colsHtml += '</div>';
 
-  let h = _headerHTML() + _filtersRowHTML();
+  let h = _headerHTML();
   h += `<div class="cal-main"><div class="cal-wk-wrap">${railHtml}${colsHtml}</div>`;
   h += _dayDetailHTML(_selectedDay || _today());
   h += '</div>';
@@ -579,7 +584,7 @@ async function _renderYear() {
   await _fetchEvents(`${y}-01-01`, `${y + 1}-01-01`);
   if (_isStale(tk)) return;
   const today = _today();
-  let h = _headerHTML() + _filtersRowHTML() + '<div class="cal-year">';
+  let h = _headerHTML() + '<div class="cal-year">';
   for (let m = 0; m < 12; m++) {
     h += `<div class="cal-year-month" data-month="${m}"><div class="cal-year-month-title">${MON_SHORT[m]}</div><div class="cal-year-grid">`;
     for (const wd of (_weekStartSun ? ['S', 'M', 'T', 'W', 'T', 'F', 'S'] : ['M', 'T', 'W', 'T', 'F', 'S', 'S'])) h += `<div class="cal-year-wd">${wd}</div>`;
@@ -637,7 +642,7 @@ async function _renderAgenda() {
   if (today >= s && today < e && !byDate.has(today)) byDate.set(today, []);
   const dates = [...byDate.keys()].sort();
 
-  let h = _headerHTML() + _filtersRowHTML() + '<div class="cal-agenda">';
+  let h = _headerHTML() + '<div class="cal-agenda">';
   if (!dates.length) {
     h += `<div class="cal-empty cal-agenda-nothing"><span>No upcoming events</span> <a href="#" data-cal-create-event="1">Create event</a></div>`;
   } else {
