@@ -7,6 +7,8 @@ venv/
 .pytest_cache/
 data/
 *.db
+!services/chat/static/lib/
+!services/chat/static/lib/**
 
 
 # PTYHON DEFAULT GITIGNORE
@@ -28,7 +30,7 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
+lib/*
 lib64/
 parts/
 sdist/

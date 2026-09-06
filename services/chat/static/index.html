@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Chat — Atlas</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23d4a853' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a8 8 0 0 1-8 8H8l-5 3 1.5-4.5A8 8 0 1 1 21 12z'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="__BASE_PATH__/static/css/style.css" />
+  <script>
+    // Path prefix this instance is served under ('' when mounted at the root).
+    // Substituted by the backend; see BASE_PATH in app/config.py.
+    window.CHAT_BASE = '__BASE_PATH__';
+  </script>
+  <script defer src="__BASE_PATH__/static/lib/highlight.min.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-head">
+        <h1 class="sidebar-title">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H8l-5 3 1.5-4.5A8 8 0 1 1 21 12z"/></svg>
+          Chats
+        </h1>
+        <button class="btn btn-primary btn-new" id="new-chat-btn" type="button" title="Start a new chat (Ctrl+Shift+O)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          New chat
+        </button>
+      </div>
+      <nav class="session-list" id="session-list" aria-label="Conversations"></nav>
+      <div class="sidebar-foot" id="sidebar-foot">
+        <span class="status-dot status-dot-unknown" id="ollama-dot"></span>
+        <span class="status-text">
+          <span class="status-title" id="ollama-title">Checking Ollama…</span>
+          <span class="status-sub" id="ollama-sub">Just a moment</span>
+        </span>
+      </div>
+    </aside>
+
+    <main class="main" id="main">
+      <header class="topbar">
+        <button class="icon-btn topbar-toggle" id="sidebar-toggle" type="button" title="Toggle chat list" aria-label="Toggle chat list">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+        </button>
+        <div class="topbar-title" id="chat-title">New chat</div>
+      </header>
+
+      <div class="banner" id="banner" hidden>
+        <span id="banner-text">Ollama is unreachable.</span>
+        <button class="btn btn-small" id="banner-retry" type="button">Retry</button>
+      </div>
+
+      <div class="messages" id="messages">
+        <div class="welcome" id="welcome">
+          <div class="welcome-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H8l-5 3 1.5-4.5A8 8 0 1 1 21 12z"/></svg>
+          </div>
+          <div class="welcome-title">Chat</div>
+          <div class="welcome-sub">Talk to the models running on this machine.<br/>Nothing leaves your network.</div>
+          <div class="welcome-tip" id="welcome-tip">Enter sends, Shift+Enter adds a line.</div>
+        </div>
+        <div class="message-list" id="message-list"></div>
+      </div>
+      <button class="scroll-bottom" id="scroll-bottom" type="button" hidden title="Jump to latest" aria-label="Jump to latest">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+
+      <form class="composer" id="composer-form" autocomplete="off">
+        <div class="composer-box">
+          <textarea id="composer-input" rows="1" placeholder="Message…" aria-label="Message"></textarea>
+          <div class="composer-row">
+            <div class="model-picker">
+              <button class="model-picker-btn" id="model-picker-btn" type="button" aria-haspopup="true" aria-expanded="false" title="Choose a model">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg>
+                <span id="model-picker-label">Loading models…</span>
+                <span class="model-picker-dot" id="model-picker-dot" hidden title="Custom settings are in use" aria-hidden="true"></span>
+                <svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <div class="model-menu" id="model-menu" hidden>
+                <div class="menu-tabs" role="tablist" aria-label="Model picker sections">
+                  <button class="menu-tab active" id="tab-models" type="button" role="tab" aria-selected="true" aria-controls="model-list" data-tab="models">Models</button>
+                  <button class="menu-tab" id="tab-settings" type="button" role="tab" aria-selected="false" aria-controls="settings-panel" data-tab="settings">Settings</button>
+                </div>
+                <div class="menu-panel" id="model-list" role="listbox" aria-labelledby="tab-models"></div>
+                <div class="menu-panel" id="settings-panel" role="tabpanel" aria-labelledby="tab-settings" hidden></div>
+              </div>
+            </div>
+            <button class="send-btn" id="send-btn" type="submit" data-mode="send" title="Send (Enter)" aria-label="Send">
+              <svg class="ic-send" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+              <svg class="ic-stop" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+            </button>
+          </div>
+        </div>
+      </form>
+    </main>
+  </div>
+  <script type="module" src="__BASE_PATH__/static/js/chat.js"></script>
+</body>
+</html>

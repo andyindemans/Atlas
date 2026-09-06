@@ -67,6 +67,14 @@ SERVICES: tuple[Service, ...] = (
         icon="search",
         health_url="http://searxng:8080/healthz",
     ),
+    Service(
+        slug="chat",
+        name="Chat",
+        tagline="Talk to your local models",
+        url="/chat/",
+        icon="chat",
+        health_url="http://chat:8080/api/health",
+    ),
 )
 
 

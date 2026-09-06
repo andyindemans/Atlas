@@ -125,7 +125,7 @@ services:
     build:
       context: ../services/calendar
       dockerfile: Dockerfile
-    image: atlas/calendar:0.1.0
+    image: atlas/calendar:0.4.0
     container_name: calendar
     user: "${APP_UID}:${APP_GID}"
     volumes:
@@ -164,11 +164,64 @@ services:
 
       - "traefik.docker.network=${COMPOSE_NETWORK}"
 
+  chat:
+    build:
+      context: ../services/chat
+      dockerfile: Dockerfile
+    image: atlas/chat:0.1.0
+    container_name: chat
+    user: "${APP_UID}:${APP_GID}"
+    depends_on:
+      ollama:
+        condition: service_healthy
+    volumes:
+      - "../${CHAT_DATA_DIR:?CHAT_DATA_DIR must be set in scripts/.env}:/data"
+    environment:
+      - TZ=${SERVER_TIMEZONE}
+      - CHAT_DB_PATH=/data/chat.db
+      - CHAT_BASE_PATH=/chat
+      - OLLAMA_URL=http://ollama:11434
+      - OLLAMA_KEEP_ALIVE=${OLLAMA_KEEP_ALIVE:-5m}
+      - CHAT_MODEL=${CHAT_MODEL:-${LLM_MODEL:-qwen3.5:4b}}
+      - CHAT_TITLE_MODEL=${CHAT_TITLE_MODEL:-}
+      - CHAT_SYSTEM_PROMPT=${CHAT_SYSTEM_PROMPT:-}
+      - CHAT_NUM_CTX=${CHAT_NUM_CTX:-8192}
+      - CHAT_TEMPERATURE=${CHAT_TEMPERATURE:-0.7}
+      - CHAT_NUM_GPU=${CHAT_NUM_GPU:--1}
+      - CHAT_NUM_PREDICT=${CHAT_NUM_PREDICT:-0}
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8080/api/health', timeout=5)\" || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.chat.loadbalancer.server.port=8080"
+
+      - "traefik.http.routers.chat-path.rule=PathPrefix(`/chat`)"
+      - "traefik.http.routers.chat-path.entrypoints=https"
+      - "traefik.http.routers.chat-path.tls=true"
+      - "traefik.http.routers.chat-path.priority=100"
+      - "traefik.http.routers.chat-path.service=chat"
+
+      - "traefik.http.routers.chat-path.middlewares=chat-redirect,chat-coep"
+      # Framed by the home dashboard (cross-origin isolated), so it has to
+      # carry this header like every other framed service.
+      - "traefik.http.middlewares.chat-coep.headers.customresponseheaders.Cross-Origin-Embedder-Policy=require-corp"
+
+      - "traefik.http.middlewares.chat-redirect.redirectregex.regex=^(https?://[^/]+)/chat$$"
+      - "traefik.http.middlewares.chat-redirect.redirectregex.replacement=$${1}/chat/"
+      - "traefik.http.middlewares.chat-redirect.redirectregex.permanent=true"
+
+      - "traefik.docker.network=${COMPOSE_NETWORK}"
+
   home:
     build:
       context: ../services/home
       dockerfile: Dockerfile
-    image: atlas/home:0.1.0
+    image: atlas/home:0.2.0
     container_name: home
     user: "${APP_UID}:${APP_GID}"
     environment:

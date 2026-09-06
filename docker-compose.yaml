@@ -45,6 +45,11 @@ services:
       file: ./compose/compose-services.yaml
       service: calendar
 
+  chat:
+    extends:
+      file: ./compose/compose-services.yaml
+      service: chat
+
   home:
     extends:
       file: ./compose/compose-services.yaml
