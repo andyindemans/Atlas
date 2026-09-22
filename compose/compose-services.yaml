@@ -125,7 +125,7 @@ services:
     build:
       context: ../services/calendar
       dockerfile: Dockerfile
-    image: atlas/calendar:0.1.0
+    image: atlas/calendar:0.3.0
     container_name: calendar
     user: "${APP_UID}:${APP_GID}"
     volumes:
@@ -164,11 +164,50 @@ services:
 
       - "traefik.docker.network=${COMPOSE_NETWORK}"
 
+  tasks:
+    build:
+      context: ../services/tasks
+      dockerfile: Dockerfile
+    image: atlas/tasks:0.2.0
+    container_name: tasks
+    user: "${APP_UID}:${APP_GID}"
+    volumes:
+      - "../${TASKS_DATA_DIR:?TASKS_DATA_DIR must be set in scripts/.env}:/data"
+    environment:
+      - TZ=${SERVER_TIMEZONE}
+      - TASKS_DB_PATH=/data/tasks.db
+      - TASKS_BASE_PATH=/tasks
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8080/api/health', timeout=5)\" || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.tasks.loadbalancer.server.port=8080"
+
+      - "traefik.http.routers.tasks-path.rule=PathPrefix(`/tasks`)"
+      - "traefik.http.routers.tasks-path.entrypoints=https"
+      - "traefik.http.routers.tasks-path.tls=true"
+      - "traefik.http.routers.tasks-path.priority=100"
+      - "traefik.http.routers.tasks-path.service=tasks"
+
+      - "traefik.http.routers.tasks-path.middlewares=tasks-redirect,tasks-coep"
+      - "traefik.http.middlewares.tasks-coep.headers.customresponseheaders.Cross-Origin-Embedder-Policy=require-corp"
+
+      - "traefik.http.middlewares.tasks-redirect.redirectregex.regex=^(https?://[^/]+)/tasks$$"
+      - "traefik.http.middlewares.tasks-redirect.redirectregex.replacement=$${1}/tasks/"
+      - "traefik.http.middlewares.tasks-redirect.redirectregex.permanent=true"
+
+      - "traefik.docker.network=${COMPOSE_NETWORK}"
+
   home:
     build:
       context: ../services/home
       dockerfile: Dockerfile
-    image: atlas/home:0.1.0
+    image: atlas/home:0.4.0
     container_name: home
     user: "${APP_UID}:${APP_GID}"
     environment:

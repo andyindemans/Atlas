@@ -45,6 +45,11 @@ services:
       file: ./compose/compose-services.yaml
       service: calendar
 
+  tasks:
+    extends:
+      file: ./compose/compose-services.yaml
+      service: tasks
+
   home:
     extends:
       file: ./compose/compose-services.yaml

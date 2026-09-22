@@ -1,0 +1,67 @@
+"""Pydantic request models.
+
+Update models distinguish "field omitted" from "field set to null" through
+``model_fields_set``, so clearing an assignee or a due date is expressible.
+"""
+from __future__ import annotations
+
+from datetime import date
+from typing import Literal, Optional
+
+from pydantic import BaseModel, Field
+
+_HEX_COLOR = r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+
+IntervalUnit = Literal["day", "week", "month"]
+Slot = Literal["morning", "evening", "anytime"]
+
+
+class PersonCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    color: str = Field(default="#5b8abf", pattern=_HEX_COLOR)
+
+
+class PersonUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=60)
+    color: Optional[str] = Field(default=None, pattern=_HEX_COLOR)
+
+
+class TaskCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    notes: str = Field(default="", max_length=5000)
+    assignee_id: Optional[str] = None
+    interval_value: Optional[int] = Field(default=None, ge=1, le=999)
+    interval_unit: Optional[IntervalUnit] = None
+    due_date: Optional[date] = None
+
+
+class TaskUpdate(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=300)
+    notes: Optional[str] = Field(default=None, max_length=5000)
+    assignee_id: Optional[str] = None
+    interval_value: Optional[int] = Field(default=None, ge=1, le=999)
+    interval_unit: Optional[IntervalUnit] = None
+    due_date: Optional[date] = None
+
+
+class DoneRequest(BaseModel):
+    by: Optional[str] = None  # person id credited; defaults to the assignee
+
+
+class RoutineCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    slot: Slot = "morning"
+    assignee_id: Optional[str] = None
+    steps: list[str] = Field(default_factory=list, max_length=100)
+
+
+class RoutineUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    slot: Optional[Slot] = None
+    assignee_id: Optional[str] = None
+    steps: Optional[list[str]] = Field(default=None, max_length=100)
+
+
+class CheckRequest(BaseModel):
+    checked: bool = True
+    by: Optional[str] = None

@@ -1,0 +1,140 @@
+"""SQLAlchemy engine, session factory and models."""
+from __future__ import annotations
+
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+
+from sqlalchemy import Column, Date, DateTime, ForeignKey, Integer, String, Text, create_engine
+from sqlalchemy.orm import Session, declarative_base, relationship, sessionmaker
+
+DB_PATH = os.environ.get("TASKS_DB_PATH", "./data/tasks.db")
+
+engine = create_engine(
+    f"sqlite:///{DB_PATH}", connect_args={"check_same_thread": False}, future=True
+)
+SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, future=True)
+Base = declarative_base()
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+class TimestampMixin:
+    created_at = Column(DateTime, default=_utcnow, nullable=False)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow, nullable=False)
+
+
+class Person(TimestampMixin, Base):
+    """Someone in the household that tasks and routines can be assigned to."""
+
+    __tablename__ = "people"
+
+    id = Column(String, primary_key=True, index=True)
+    name = Column(String, nullable=False)
+    color = Column(String, default="#5b8abf", nullable=False)
+
+
+class Task(TimestampMixin, Base):
+    """A chore or one-off task.
+
+    A task with ``interval_value`` set repeats *from when it was last done*:
+    completing it moves ``due_date`` to the completion day plus the interval,
+    so a late chore never leaves a backlog of missed dates behind. A one-off
+    task has no interval and gets ``completed_at`` set instead.
+    ``due_date`` is a local calendar date; NULL on a one-off means "whenever".
+    """
+
+    __tablename__ = "tasks"
+
+    id = Column(String, primary_key=True, index=True)
+    title = Column(String, nullable=False)
+    notes = Column(Text, default="", nullable=False)
+    assignee_id = Column(String, ForeignKey("people.id"), nullable=True, index=True)
+    interval_value = Column(Integer, nullable=True)
+    interval_unit = Column(String, nullable=True)  # 'day' | 'week' | 'month'
+    due_date = Column(Date, nullable=True, index=True)
+    last_done_at = Column(DateTime, nullable=True)  # UTC
+    last_done_by = Column(String, nullable=True)    # person id
+    completed_at = Column(DateTime, nullable=True)  # UTC; one-off tasks only
+
+    completions = relationship(
+        "Completion", back_populates="task", cascade="all, delete-orphan"
+    )
+
+
+class Completion(Base):
+    """One "done" on a task, kept for credit and so it can be undone.
+
+    The ``prev_*`` columns snapshot the task before the completion, which is
+    what undo restores.
+    """
+
+    __tablename__ = "completions"
+
+    id = Column(String, primary_key=True, index=True)
+    task_id = Column(String, ForeignKey("tasks.id"), nullable=False, index=True)
+    person_id = Column(String, nullable=True, index=True)
+    done_at = Column(DateTime, default=_utcnow, nullable=False, index=True)  # UTC
+    prev_due_date = Column(Date, nullable=True)
+    prev_last_done_at = Column(DateTime, nullable=True)
+    prev_last_done_by = Column(String, nullable=True)
+
+    task = relationship("Task", back_populates="completions")
+
+
+class Routine(TimestampMixin, Base):
+    """An ordered checklist (e.g. 'Morning') whose ticks reset every day."""
+
+    __tablename__ = "routines"
+
+    id = Column(String, primary_key=True, index=True)
+    name = Column(String, nullable=False)
+    slot = Column(String, default="morning", nullable=False)  # 'morning' | 'evening' | 'anytime'
+    assignee_id = Column(String, ForeignKey("people.id"), nullable=True, index=True)
+
+    steps = relationship(
+        "RoutineStep",
+        back_populates="routine",
+        cascade="all, delete-orphan",
+        order_by="RoutineStep.position",
+    )
+
+
+class RoutineStep(Base):
+    __tablename__ = "routine_steps"
+
+    id = Column(String, primary_key=True, index=True)
+    routine_id = Column(String, ForeignKey("routines.id"), nullable=False, index=True)
+    title = Column(String, nullable=False)
+    position = Column(Integer, default=0, nullable=False)
+
+    routine = relationship("Routine", back_populates="steps")
+    checks = relationship("StepCheck", cascade="all, delete-orphan")
+
+
+class StepCheck(Base):
+    """A step ticked off on a given local day. No row means unticked."""
+
+    __tablename__ = "step_checks"
+
+    step_id = Column(String, ForeignKey("routine_steps.id"), primary_key=True)
+    day = Column(Date, primary_key=True, index=True)
+    person_id = Column(String, nullable=True)
+    checked_at = Column(DateTime, default=_utcnow, nullable=False)  # UTC
+
+
+def init_db() -> None:
+    """Create the database directory and all tables."""
+    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+    Base.metadata.create_all(bind=engine)
+
+
+def get_db():
+    """FastAPI dependency yielding a request-scoped session."""
+    db: Session = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
