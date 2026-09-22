@@ -1,16 +1,17 @@
 /* ── Theme tokens ── */
 :root {
-  --bg: #0b0b0b;
-  --sidebar: #0f0f0f;
-  --panel: #151515;
-  --panel-raised: #1a1a1a;
-  --border: #222;
+  --bg: #161224;
+  --sidebar: #161224;
+  --panel: #161224;
+  --panel-raised: #251F38;
+  --border: #161224;
   --border-strong: #2e2e2e;
-  --fg: #f2efe9;
+  --fg: #FDF4FF;
   --fg-muted: #8f8b84;
   --fg-faint: #5c5955;
   --gold: #d4a853;
-  --accent: var(--gold);
+  --soft-coral: #FB7185;
+  --accent: var(--soft-coral);
   --green: #5fb26a;
   --red: #d86b6b;
   --sidebar-w: 260px;

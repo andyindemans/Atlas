@@ -518,7 +518,7 @@ async function _renderWeek() {
     colsHtml += '</div>';
     colsHtml += `<div class="cal-wk-grid" data-date="${dayStr}" style="height:${_wkHours() * WEEK_HOUR_PX}px;">`;
     for (let hr = WEEK_HOUR_START; hr < WEEK_HOUR_END; hr++) {
-      colsHtml += `<div class="cal-wk-cell" data-hour="${hr}" style="height:${WEEK_HOUR_PX}px;" title="Click for a new event"></div>`;
+      colsHtml += `<div class="cal-wk-cell" data-hour="${hr}" style="height:${WEEK_HOUR_PX}px;" title="Click to select · double-click for a new event"></div>`;
     }
     if (isToday) {
       const now = new Date();
@@ -556,21 +556,24 @@ async function _renderWeek() {
 
   body.querySelector('#cal-wk-zoom-in')?.addEventListener('click', () => _wkSetZoom(WEEK_HOUR_PX + 12));
   body.querySelector('#cal-wk-zoom-out')?.addEventListener('click', () => _wkSetZoom(WEEK_HOUR_PX - 12));
-  body.querySelectorAll('.cal-wk-col-head').forEach(el => el.addEventListener('click', () => {
-    const d = el.dataset.date;
-    _selectedDay = d;
-    _render();
-  }));
-  body.querySelectorAll('.cal-wk-cell').forEach(cell => cell.addEventListener('click', (e) => {
-    if (e.target !== cell) return;
-    const dayStr = cell.parentElement.dataset.date;
-    const hr = parseInt(cell.dataset.hour, 10);
-    _showEventForm(null, { date: dayStr, start: toHHMM(hr * 60), end: toHHMM(hr * 60 + 60), expand: true });
-  }));
+  body.querySelectorAll('.cal-wk-col-head').forEach(el => el.addEventListener('click', () => _selectDay(el.dataset.date)));
+  // Like the month grid: a click selects the day, a double-click opens a new event at that hour.
+  body.querySelectorAll('.cal-wk-cell').forEach(cell => {
+    cell.addEventListener('click', (e) => {
+      if (e.target !== cell) return;
+      _selectDay(cell.parentElement.dataset.date);
+    });
+    cell.addEventListener('dblclick', (e) => {
+      if (e.target !== cell) return;
+      const dayStr = cell.parentElement.dataset.date;
+      const hr = parseInt(cell.dataset.hour, 10);
+      _showEventForm(null, { date: dayStr, start: toHHMM(hr * 60), end: toHHMM(hr * 60 + 60), expand: true });
+    });
+  });
+  // Blocks select their day too — details are read in the day panel beside the grid.
   body.querySelectorAll('.cal-wk-block, .cal-wk-allday-event').forEach(el => el.addEventListener('click', (e) => {
     e.stopPropagation();
-    const ev = _findEventByUid(el.dataset.uid);
-    if (ev) _showEventForm(ev);
+    _selectDay(el.closest('.cal-wk-col')?.dataset.date);
   }));
 }
 
@@ -770,6 +773,14 @@ function _step(dir) {
   _render();
 }
 
+// Selecting a day re-renders the grid and refreshes the day panel beside it.
+// Re-selecting the same day is a no-op so a double-click keeps its target element.
+function _selectDay(dateStr) {
+  if (!dateStr || _selectedDay === dateStr) return;
+  _selectedDay = dateStr;
+  _render();
+}
+
 function _wireEventItems(root) {
   root.querySelectorAll('.cal-event-item').forEach(it => it.addEventListener('click', (e) => {
     if (e.target.closest('.cal-event-more')) return;
@@ -835,23 +846,24 @@ function _wireAll(body) {
     }
   });
 
-  // Month grid: click selects a day, double-click creates an event there.
+  // Month grid: click anywhere in a cell — event rows included — selects the day
+  // (details are read in the day panel); double-click on empty space creates an event.
   body.querySelectorAll('.cal-day').forEach(cell => {
-    cell.addEventListener('click', (e) => {
-      if (e.target.closest('.cal-event-row')) return;
-      const d = cell.dataset.date;
-      _selectedDay = d;
-      _render();
-    });
+    cell.addEventListener('click', () => _selectDay(cell.dataset.date));
     cell.addEventListener('dblclick', (e) => {
       if (e.target.closest('.cal-event-row')) return;
       _showEventForm(null, { date: cell.dataset.date });
     });
   });
-  body.querySelectorAll('.cal-event-row, .cal-multiday').forEach(el => el.addEventListener('click', (e) => {
+  // Multi-day bars float above the cells, so map the click back to the day under it.
+  body.querySelectorAll('.cal-multiday').forEach(el => el.addEventListener('click', (e) => {
     e.stopPropagation();
-    const ev = _findEventByUid(el.dataset.uid);
-    if (ev) _showEventForm(ev);
+    const cells = [...(el.parentElement?.querySelectorAll('.cal-day') || [])];
+    const hit = cells.find(c => {
+      const r = c.getBoundingClientRect();
+      return e.clientX >= r.left && e.clientX < r.right;
+    });
+    if (hit) _selectDay(hit.dataset.date);
   }));
 
   _wireEventItems(body);
