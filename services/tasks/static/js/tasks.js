@@ -11,6 +11,7 @@ import {
 
 const API = (window.TASKS_BASE || '') + '/api/tasks';
 const SOON_DAYS = 7;
+const DONE_RECENT_DAYS = 30; // finished one-offs shown before "Show older"
 const REFRESH_MS = 5 * 60 * 1000;
 
 // ── State ──
@@ -21,7 +22,8 @@ let _view = localStorage.getItem('tasks-view') || 'chores';
 if (!['chores', 'routines', 'split'].includes(_view)) _view = 'chores';
 let _person = localStorage.getItem('tasks-person') || '';
 let _me = localStorage.getItem('tasks-me') || '';
-let _doneOpen = false; // "Done recently" section expanded
+let _doneOpen = false; // "Done" section expanded
+let _doneAll = false;  // "Done" section showing everything, not just the last month
 
 // ── Toasts ──
 
@@ -251,10 +253,13 @@ function _sectionHTML(title, tasks, hint) {
 function _choresHTML() {
   const tasks = _data.tasks.filter(t => _forFocus(t.assignee_id));
   if (!tasks.length) {
+    // Finished chores stay reachable even when nothing is left to do, so
+    // ticking off the last one never makes it vanish.
+    const done = _doneSectionHTML();
     return `<div class="tk-empty-state tk-empty-inline">
       <div class="tk-empty-title">No chores${_person ? ` for ${esc(_personById(_person)?.name || '')}` : ''}</div>
       <button class="tk-btn" id="tk-empty-chore">${ICONS.plus}New chore</button>
-    </div>`;
+    </div>${done ? `<div class="tk-list">${done}</div>` : ''}`;
   }
   const b = _bucketTasks(tasks);
   return `<div class="tk-list">
@@ -267,10 +272,15 @@ function _choresHTML() {
   </div>`;
 }
 
-// Finished one-offs from the last month, so a "done" is never a vanish.
+// Finished one-offs, so a "done" is never a vanish. The last month is shown;
+// everything older is one click away and can still be restored.
 function _doneSectionHTML() {
-  const done = _data.done_tasks.filter(t => _forFocus(t.assignee_id));
-  if (!done.length) return '';
+  const all = _data.done_tasks.filter(t => _forFocus(t.assignee_id));
+  if (!all.length) return '';
+  const cutoff = Date.now() - DONE_RECENT_DAYS * 86400000;
+  const recent = all.filter(t => new Date(t.completed_at).getTime() >= cutoff);
+  const older = all.length - recent.length;
+  const done = _doneAll ? all : recent;
   const row = (t) => {
     const by = _personById(t.last_done_by);
     return `<div class="tk-item tk-item-finished" data-finished="${esc(t.id)}">
@@ -282,9 +292,15 @@ function _doneSectionHTML() {
       ${t.completion_id ? `<button class="tk-btn tk-btn-ghost tk-restore" data-restore="${esc(t.completion_id)}" title="Put it back on the list">Restore</button>` : ''}
     </div>`;
   };
+  const hint = _doneAll ? 'all time' : `last ${DONE_RECENT_DAYS} days`;
+  const more = older && !_doneAll
+    ? `<button class="tk-btn tk-btn-ghost tk-done-more" id="tk-done-more" type="button">Show ${older} older</button>`
+    : _doneAll && older ? '<button class="tk-btn tk-btn-ghost tk-done-more" id="tk-done-more" type="button">Show recent only</button>' : '';
   return `<details class="tk-section tk-done-section"${_doneOpen ? ' open' : ''}>
-    <summary class="tk-section-title">Done recently<span class="tk-section-count">${done.length}</span><span class="tk-section-hint">last 30 days</span></summary>
+    <summary class="tk-section-title">Done<span class="tk-section-count">${done.length}</span><span class="tk-section-hint">${hint}</span></summary>
     ${done.map(row).join('')}
+    ${done.length ? '' : '<div class="tk-empty">Nothing finished in the last month.</div>'}
+    ${more}
   </details>`;
 }
 
@@ -390,6 +406,7 @@ function _wire(body) {
     if (me) toast(`You are ${me.name}. What you tick off is credited to you.`);
   });
   body.querySelector('.tk-done-section')?.addEventListener('toggle', (e) => { _doneOpen = e.target.open; });
+  body.querySelector('#tk-done-more')?.addEventListener('click', () => { _doneAll = !_doneAll; _render(); });
   body.querySelectorAll('[data-restore]').forEach(b => b.addEventListener('click', (e) => {
     e.stopPropagation();
     _undoCompletion(b.dataset.restore, 'Back on the list');
@@ -730,6 +747,19 @@ function _showTaskForm(existing) {
 
 // ── Routine form ──
 
+// One editable step. `inner` returns just the row's contents, for a row
+// created after the form is on screen.
+function _stepRowHTML(step, inner = false) {
+  const body = `
+    <span class="tk-step-grip" aria-hidden="true">
+      <button type="button" data-act="up" title="Move up" aria-label="Move up">▲</button>
+      <button type="button" data-act="down" title="Move down" aria-label="Move down">▼</button>
+    </span>
+    <input class="tk-input" type="text" maxlength="300" placeholder="Step" value="${esc(step?.title || '')}" />
+    <button type="button" class="tk-s-del" data-act="remove" title="Remove step" aria-label="Remove step">${ICONS.trash}</button>`;
+  return inner ? body : `<li class="tk-step-row" data-id="${esc(step?.id || '')}">${body}</li>`;
+}
+
 function _showRoutineForm(existing) {
   const defaultSlot = _data.slot === 'evening' ? 'evening' : 'morning';
   const r = existing || { name: '', slot: defaultSlot, assignee_id: _person || _me, steps: [] };
@@ -750,8 +780,11 @@ function _showRoutineForm(existing) {
           <span class="tk-form-label">Who</span>
           <select class="tk-input" name="assignee">${_peopleOptions(r.assignee_id)}</select>
         </div>
-        <label class="tk-form-label" for="tk-f-steps">Steps, one per line, in order</label>
-        <textarea class="tk-input tk-steps-input" id="tk-f-steps" name="steps" rows="8" placeholder="Take meds&#10;Brush teeth&#10;Get dressed">${esc(r.steps.map(s => s.title).join('\n'))}</textarea>
+        <div class="tk-form-label">Steps, in order</div>
+        <ol class="tk-step-editor" id="tk-f-steps">${r.steps.map(s => _stepRowHTML(s)).join('')}</ol>
+        <div class="tk-form-row">
+          <button type="button" class="tk-btn tk-btn-ghost" id="tk-f-add-step">${ICONS.plus}Add step</button>
+        </div>
         <div class="tk-form-hint">Ticks reset every day. “What now?” walks through morning steps before noon and evening steps after 5 pm.</div>
         <div class="tk-form-actions">
           ${existing ? `<button type="button" class="tk-btn tk-btn-danger" id="tk-f-del">${ICONS.trash}Delete</button>` : ''}
@@ -763,6 +796,7 @@ function _showRoutineForm(existing) {
   });
 
   const form = overlay.querySelector('#tk-routine-f');
+  const list = overlay.querySelector('#tk-f-steps');
   form.name.focus();
   overlay.querySelector('[data-cancel]').addEventListener('click', close);
   overlay.querySelectorAll('[data-slot]').forEach(b => b.addEventListener('click', () => {
@@ -773,16 +807,41 @@ function _showRoutineForm(existing) {
     if (await _confirmDeleteRoutine(existing)) close();
   });
 
+  // Step rows. Each keeps the id of the step it came from, so a retitled step
+  // stays the same step on the server and keeps today's tick.
+  const rows = () => [...list.querySelectorAll('.tk-step-row')];
+  const addRow = (after) => {
+    const li = document.createElement('li');
+    li.className = 'tk-step-row';
+    li.innerHTML = _stepRowHTML(null, true);
+    (after || list).insertAdjacentElement(after ? 'afterend' : 'beforeend', li);
+    li.querySelector('input').focus();
+    return li;
+  };
+  list.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
+    e.preventDefault();
+    addRow(e.target.closest('.tk-step-row'));
+  });
+  list.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    const li = btn.closest('.tk-step-row');
+    if (btn.dataset.act === 'remove') li.remove();
+    else if (btn.dataset.act === 'up') li.previousElementSibling?.insertAdjacentElement('beforebegin', li);
+    else if (btn.dataset.act === 'down') li.nextElementSibling?.insertAdjacentElement('afterend', li);
+  });
+  overlay.querySelector('#tk-f-add-step').addEventListener('click', () => addRow());
+  if (!r.steps.length) { addRow(); form.name.focus(); }
+
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const name = form.name.value.trim();
     if (!name) { form.name.focus(); return; }
-    const payload = {
-      name,
-      slot,
-      assignee_id: form.assignee.value || null,
-      steps: form.steps.value.split('\n').map(s => s.trim()).filter(Boolean),
-    };
+    const steps = rows()
+      .map(li => ({ id: li.dataset.id || null, title: li.querySelector('input').value.trim() }))
+      .filter(s => s.title);
+    const payload = { name, slot, assignee_id: form.assignee.value || null, steps };
     const submit = form.querySelector('[type="submit"]');
     submit.disabled = true;
     try {

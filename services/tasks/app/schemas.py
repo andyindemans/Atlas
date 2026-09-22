@@ -48,18 +48,33 @@ class DoneRequest(BaseModel):
     by: Optional[str] = None  # person id credited; defaults to the assignee
 
 
+class StepIn(BaseModel):
+    """A routine step as sent by the client.
+
+    ``id`` names an existing step of the same routine so a retitled step keeps
+    its row (and today's tick). Omit it for a new step. A bare string is also
+    accepted where a step is expected and means "match by title".
+    """
+
+    id: Optional[str] = None
+    title: str = Field(min_length=1, max_length=300)
+
+
+StepsIn = list[StepIn | str]
+
+
 class RoutineCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     slot: Slot = "morning"
     assignee_id: Optional[str] = None
-    steps: list[str] = Field(default_factory=list, max_length=100)
+    steps: StepsIn = Field(default_factory=list, max_length=100)
 
 
 class RoutineUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=120)
     slot: Optional[Slot] = None
     assignee_id: Optional[str] = None
-    steps: Optional[list[str]] = Field(default=None, max_length=100)
+    steps: Optional[StepsIn] = Field(default=None, max_length=100)
 
 
 class CheckRequest(BaseModel):

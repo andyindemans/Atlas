@@ -19,6 +19,7 @@ from ..schemas import (
     PersonUpdate,
     RoutineCreate,
     RoutineUpdate,
+    StepIn,
     TaskCreate,
     TaskUpdate,
 )
@@ -29,7 +30,6 @@ _SLOT_ORDER = {"morning": 0, "evening": 1, "anytime": 2}
 _UNIT_DAYS = {"day": 1, "week": 7, "month": 30}  # only used to rank lateness
 _ONE_OFF_SCALE_DAYS = 7
 _SOON_DAYS = 7
-_DONE_KEEP_DAYS = 30  # how long finished one-offs stay in "Done recently"
 
 
 # ── time ─────────────────────────────────────────────────────────────────────
@@ -162,11 +162,11 @@ def _active_tasks(db: Session) -> list[Task]:
 
 
 def _done_tasks(db: Session, today: date) -> list[dict]:
-    """Recently finished one-offs, newest first, each with the completion
-    that can restore it."""
-    since = _utcnow() - timedelta(days=_DONE_KEEP_DAYS)
+    """Every finished one-off, newest first, each with the completion that
+    can restore it. The UI folds away the older ones; nothing is hidden for
+    good, so a finished task can always be found and put back."""
     rows = (
-        db.query(Task).filter(Task.completed_at.isnot(None), Task.completed_at >= since)
+        db.query(Task).filter(Task.completed_at.isnot(None))
         .order_by(Task.completed_at.desc()).all()
     )
     out = []
@@ -201,19 +201,46 @@ def _lateness(t: Task, today: date) -> float:
     return late / max(scale, 1)
 
 
-def _sync_steps(db: Session, routine: Routine, titles: list[str]) -> None:
-    """Replace a routine's steps, keeping the rows (and today's ticks) of
-    steps whose text did not change."""
-    titles = [t.strip()[:300] for t in titles if t and t.strip()]
+def _sync_steps(db: Session, routine: Routine, steps: list[StepIn | str]) -> None:
+    """Replace a routine's steps with ``steps``, in that order.
+
+    A step that carries the ``id`` of an existing step keeps that row, so it
+    can be retitled without losing today's tick. A step without an id (or a
+    bare string) is matched to a leftover existing step by exact title, and
+    otherwise created. Whatever is left is removed by delete-orphan.
+    """
+    wanted: list[tuple[str | None, str]] = []
+    for s in steps:
+        sid, title = (None, s) if isinstance(s, str) else (s.id, s.title)
+        title = (title or "").strip()[:300]
+        if title:
+            wanted.append((sid, title))
+
+    by_id = {s.id: s for s in routine.steps}
+    claimed: set[str] = set()
+    kept: list[RoutineStep | None] = [None] * len(wanted)
+
+    # First pass: explicit ids win, so a retitled step is never mistaken for a new one.
+    for pos, (sid, title) in enumerate(wanted):
+        step = by_id.get(sid) if sid else None
+        if step is not None and step.id not in claimed:
+            claimed.add(step.id)
+            step.title = title
+            kept[pos] = step
+
+    # Second pass: match the rest by title among the unclaimed, then create.
     pool: dict[str, list[RoutineStep]] = {}
     for s in routine.steps:
-        pool.setdefault(s.title, []).append(s)
-    kept: list[RoutineStep] = []
-    for pos, title in enumerate(titles):
+        if s.id not in claimed:
+            pool.setdefault(s.title, []).append(s)
+    for pos, (_, title) in enumerate(wanted):
+        if kept[pos] is not None:
+            continue
         same = pool.get(title)
-        step = same.pop(0) if same else RoutineStep(id=str(uuid.uuid4()), title=title)
+        kept[pos] = same.pop(0) if same else RoutineStep(id=str(uuid.uuid4()), title=title)
+
+    for pos, step in enumerate(kept):
         step.position = pos
-        kept.append(step)
     routine.steps[:] = kept  # delete-orphan removes the rest
 
 

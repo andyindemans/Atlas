@@ -305,6 +305,16 @@ select.tk-input option { background: var(--panel); color: var(--fg); }
 textarea.tk-input { resize: vertical; line-height: 1.5; }
 .tk-input[type="date"] { accent-color: var(--accent); color-scheme: dark; }
 :root.light .tk-input[type="date"] { color-scheme: light; }
+/* Routine step editor: one row per step, reorderable, each row remembers its step id. */
+.tk-step-editor { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 40vh; overflow-y: auto; }
+.tk-step-row { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 6px; background: color-mix(in srgb, var(--fg) 4%, transparent); }
+.tk-step-row > .tk-input { flex: 1; min-width: 0; width: auto; padding: 5px 8px; background: none; }
+.tk-step-grip { display: flex; flex-direction: column; flex-shrink: 0; }
+.tk-step-grip button { background: none; border: none; color: var(--fg); opacity: 0.45; cursor: pointer; font-size: 8px; line-height: 1; padding: 2px 5px; border-radius: 3px; }
+.tk-step-grip button:hover { opacity: 1; background: color-mix(in srgb, var(--fg) 10%, transparent); }
+.tk-step-row:first-child [data-act="up"], .tk-step-row:last-child [data-act="down"] { visibility: hidden; }
+.tk-done-more { align-self: flex-start; margin-top: 6px; }
+
 .tk-input.tk-hero-title { font-size: 18px; font-weight: 600; padding: 10px 2px; background: transparent; border: 1px solid transparent; border-bottom: 1px solid color-mix(in srgb, var(--fg) 18%, transparent); border-radius: 0; }
 .tk-input.tk-hero-title:focus { border-color: transparent; border-bottom-color: var(--accent); }
 .tk-input.tk-hero-title::placeholder { color: color-mix(in srgb, var(--fg) 40%, transparent); font-weight: 500; }
