@@ -1,13 +1,14 @@
 /* ── Theme tokens ── */
 :root {
-  --bg: #1a1a1a;
-  --fg: #9cdef2;
-  --panel: #111;
-  --border: #1a1a1a;
+  --bg: #251F38;
+  --fg: #FDF4FF;
+  --panel: #161224;
+  --border: #251F38;
   --chip-border: #355a66;
   --red: #e06c75;
-  --gold: #d4a853;
-  --accent: var(--gold);
+  --gold: #FBBF24;
+  --soft-coral: #FB7185;
+  --accent: var(--soft-coral);
   --orange: #e5a33a;
   --font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
