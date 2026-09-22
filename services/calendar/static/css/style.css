@@ -51,8 +51,8 @@ input, select, textarea { font-family: inherit; color: var(--fg); }
 .cal-window {
   background: var(--panel);
   border: 1px solid var(--bg);
-  width: min(1280px, 100%);
-  height: min(900px, 100%);
+  width: 100%;
+  height: 100%;
   padding: 10px;
   display: flex;
   flex-direction: column;
@@ -209,7 +209,7 @@ button.cal-view-btn { display: inline-flex; align-items: center; justify-content
 }
 
 /* ── Day detail (right-hand panel) ── */
-.cal-day-detail { flex: 0 0 300px; width: 300px; min-height: 0; padding: 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 1px 2px color-mix(in srgb, #000 12%, transparent); overflow-y: auto; overscroll-behavior: contain; }
+.cal-day-detail { flex: 0 0 clamp(300px, 22%, 420px); width: auto; min-height: 0; padding: 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 1px 2px color-mix(in srgb, #000 12%, transparent); overflow-y: auto; overscroll-behavior: contain; }
 .cal-detail-header { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 600; margin-bottom: 6px; padding-right: 8px; }
 .cal-detail-today { color: var(--accent); font-weight: 600; }
 .cal-empty { font-size: 11px; opacity: 0.3; padding: 4px 0; }
