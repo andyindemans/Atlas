@@ -36,9 +36,17 @@ class Service:
 
 SERVICES: tuple[Service, ...] = (
     Service(
+        slug="overview",
+        name="Overview",
+        tagline="Today, at a glance",
+        url="/overview/",
+        icon="overview",
+        health_url="http://overview:8080/api/health",
+    ),
+    Service(
         slug="calendar",
         name="Calendar",
-        tagline="Your week, at a glance",
+        tagline="Your month, at a glance",
         url="/calendar/",
         icon="calendar",
         health_url="http://calendar:8080/api/health",

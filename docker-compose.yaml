@@ -50,6 +50,11 @@ services:
       file: ./compose/compose-services.yaml
       service: tasks
 
+  overview:
+    extends:
+      file: ./compose/compose-services.yaml
+      service: overview
+
   home:
     extends:
       file: ./compose/compose-services.yaml

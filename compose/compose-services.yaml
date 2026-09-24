@@ -203,11 +203,60 @@ services:
 
       - "traefik.docker.network=${COMPOSE_NETWORK}"
 
+  overview:
+    build:
+      context: ../services/overview
+      dockerfile: Dockerfile
+    image: atlas/overview:0.1.0
+    container_name: overview
+    user: "${APP_UID}:${APP_GID}"
+    volumes:
+      - "../${OVERVIEW_DATA_DIR:?OVERVIEW_DATA_DIR must be set in scripts/.env}:/data"
+    environment:
+      - TZ=${SERVER_TIMEZONE}
+      - OVERVIEW_DB_PATH=/data/overview.db
+      - OVERVIEW_BASE_PATH=/overview
+      - CALENDAR_API_URL=${CALENDAR_API_URL-http://calendar:8080}
+      - CALENDAR_NAME=${CALENDAR_NAME:-Deadlines}
+      - TASKS_API_URL=http://tasks:8080
+      - OLLAMA_URL=http://ollama:11434
+      - OLLAMA_MODEL=${LLM_MODEL:-qwen3.5:4b}
+      - LLM_NUM_THREAD=${LLM_NUM_THREAD:-4}
+      - OVERVIEW_SEED_HOUR=${OVERVIEW_SEED_HOUR:-3}
+      - OVERVIEW_UPCOMING_DAYS=${OVERVIEW_UPCOMING_DAYS:-7}
+      - OVERVIEW_DEADLINE_DAYS=${OVERVIEW_DEADLINE_DAYS:-30}
+      - OVERVIEW_LLM_TIMEOUT=${OVERVIEW_LLM_TIMEOUT:-600}
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8080/api/health', timeout=5)\" || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.overview.loadbalancer.server.port=8080"
+
+      - "traefik.http.routers.overview-path.rule=PathPrefix(`/overview`)"
+      - "traefik.http.routers.overview-path.entrypoints=https"
+      - "traefik.http.routers.overview-path.tls=true"
+      - "traefik.http.routers.overview-path.priority=100"
+      - "traefik.http.routers.overview-path.service=overview"
+
+      - "traefik.http.routers.overview-path.middlewares=overview-redirect,overview-coep"
+      - "traefik.http.middlewares.overview-coep.headers.customresponseheaders.Cross-Origin-Embedder-Policy=require-corp"
+
+      - "traefik.http.middlewares.overview-redirect.redirectregex.regex=^(https?://[^/]+)/overview$$"
+      - "traefik.http.middlewares.overview-redirect.redirectregex.replacement=$${1}/overview/"
+      - "traefik.http.middlewares.overview-redirect.redirectregex.permanent=true"
+
+      - "traefik.docker.network=${COMPOSE_NETWORK}"
+
   home:
     build:
       context: ../services/home
       dockerfile: Dockerfile
-    image: atlas/home:0.4.0
+    image: atlas/home:0.5.0
     container_name: home
     user: "${APP_UID}:${APP_GID}"
     environment:

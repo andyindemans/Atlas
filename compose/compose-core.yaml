@@ -68,8 +68,6 @@ services:
       - "${DOCKER_SOCK}:/var/run/docker.sock:ro"
     environment:
       - DOZZLE_BASE=/dozzle
-    ports:
-      - "9999:9999"
     labels:
       - "traefik.enable=true"
       - "traefik.http.services.dozzle.loadbalancer.server.port=8080"

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Overview — Atlas</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23d4a853' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='4'/%3E%3Cpath d='M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="__BASE_PATH__/static/css/style.css?v=__ASSET_VERSION__" />
+  <script>
+    window.OVERVIEW_BASE = '__BASE_PATH__';
+    try { if (localStorage.getItem('overview-theme') === 'light') document.documentElement.classList.add('light'); } catch (e) {}
+  </script>
+</head>
+<body>
+  <main class="ov-window" id="overview-window">
+    <div class="ov-window-header">
+      <h4>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+        Overview
+      </h4>
+      <button class="ov-nav ov-icon-btn" id="ov-regen" title="Write a new summary" aria-label="Write a new summary"></button>
+      <button class="ov-nav ov-icon-btn" id="ov-theme-toggle" title="Switch theme" aria-label="Switch theme"></button>
+    </div>
+    <div class="ov-window-body" id="ov-body">
+      <div class="ov-loading"><div class="spinner"></div></div>
+    </div>
+  </main>
+  <script type="module" src="__BASE_PATH__/static/js/overview.js?v=__ASSET_VERSION__"></script>
+</body>
+</html>
