@@ -147,6 +147,25 @@ button.ov-icon-btn.is-busy svg { animation: spin 1.1s linear infinite; }
 .ov-card-body { display: flex; flex-direction: column; gap: 4px; }
 .ov-more { font-size: 10.5px; font-weight: 600; opacity: 0.5; padding: 4px 2px 0; }
 
+/* Bento layout on wide screens: the calendar tile (today + coming up) is
+   the large cell on the left, tasks and deadlines stack on the right. Below
+   that width the wrapper vanishes and the four cards flow as before. */
+.ov-cal { display: contents; }
+@media (min-width: 980px) {
+  .ov-main { display: flex; flex-direction: column; }
+  .ov-grid { flex: 1 0 auto; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); grid-template-rows: auto auto; align-items: stretch; }
+  .ov-cal {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 0;
+    grid-column: 1; grid-row: 1 / span 2;
+    background: var(--bg); border: 1px solid var(--border); border-radius: 12px;
+    box-shadow: 0 1px 2px color-mix(in srgb, #000 12%, transparent);
+    min-width: 0; overflow: hidden;
+  }
+  .ov-cal .ov-card { background: transparent; border: none; border-radius: 0; box-shadow: none; padding: 12px 14px; }
+  .ov-cal .ov-card + .ov-card { border-left: 1px solid color-mix(in srgb, var(--fg) 8%, transparent); }
+  .ov-grid > .ov-card { grid-column: 2; }
+}
+
 /* Empty / unreachable states inside a card */
 .ov-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 18px 10px 14px; }
 .ov-empty svg { opacity: 0.35; }

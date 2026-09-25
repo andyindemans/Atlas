@@ -361,8 +361,10 @@ function _render() {
     ${_heroHTML()}
     <div class="ov-main">
       <div class="ov-grid">
-        ${_todayCard(nowMs)}
-        ${_upcomingCard(nowMs)}
+        <div class="ov-cal">
+          ${_todayCard(nowMs)}
+          ${_upcomingCard(nowMs)}
+        </div>
         ${_tasksCard()}
         ${_deadlinesCard()}
       </div>

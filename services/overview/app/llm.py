@@ -46,7 +46,7 @@ UPCOMING DEADLINES
 
 Write a JSON object with these fields:
 - "title": a headline for today in 2 to 6 words. Warm, specific to the day, no punctuation at the end.
-- "summary": 2 or 3 short sentences about today, in plain English, addressed to the household as "you". Mention the events and tasks above by name, with their times where given. If today's calendar and the task list are both empty, say so in a relaxed way.
+- "summary": Write a short daily household summary in 2–3 natural, plain-English sentences. Summarize what is happening today using the calendar events and task list above. Mention relevant events and tasks by name, including their times when available. When a task is assigned to a specific household member, mention their name naturally, without implying that one person is responsible for or should manage the other person's tasks. The summary is for the whole household, so do not address the reader as "you", "your", or "your tasks". Keep the tone relaxed, neutral, and practical. Do not make assumptions about who should do something, who has free time, or what someone ought to focus on. If both today's calendar and task list are empty, simply say that the household has a quiet or clear day ahead.
 - "week_ahead": 1 or 2 sentences about the coming days and upcoming deadlines listed above. If nothing is listed, say the days ahead look open.
 - "quote": one short real quote (under 25 words) from a well-known writer, thinker or public figure that suits the mood of this day.
 - "quote_author": the name of the person the quote is from.
