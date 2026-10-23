@@ -678,9 +678,6 @@ async function _toggle(key) {
 
 // ── Fullscreen ──
 
-// Inside the home dashboard the toggle hides its sidebar so the board gets the
-// whole screen (a wall tablet), and brings it back on the next press. Home
-// remembers the choice; opened on its own the page has no sidebar and no toggle.
 function _home() {
   try { return window.parent !== window && window.parent.AtlasHome ? window.parent.AtlasHome : null; } catch { return null; }
 }
@@ -688,7 +685,7 @@ function _home() {
 function _syncFullscreen(on) {
   const btn = document.getElementById('pl-fullscreen');
   if (!btn) return;
-  const label = on ? 'Show the sidebar' : 'Fullscreen: hide the sidebar';
+  const label = on ? 'Show the sidebar' : 'Hide the sidebar';
   btn.innerHTML = on ? ICONS.shrink : ICONS.expand;
   btn.title = label;
   btn.setAttribute('aria-label', label);

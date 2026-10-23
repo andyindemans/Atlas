@@ -189,13 +189,7 @@
 
   // ── Fullscreen ──
 
-  // A framed service can hide the sidebar to get the whole screen (the
-  // planner on a wall tablet) through window.parent.AtlasHome, and bring it
-  // back the same way. The choice is remembered on this device per service
-  // (see the inline script in index.html), and only applies while that
-  // service is the one showing and reachable: anywhere else its toggle would
-  // be out of reach. The browser's own fullscreen is asked for too; browsers
-  // only grant that on a tap, so after a reload just the sidebar stays hidden.
+  // A framed service can hide the sidebar to get the whole screen
 
   function frameSlug(win) {
     for (const [slug, f] of frames) if (f.contentWindow === win) return slug;
@@ -205,19 +199,6 @@
   function applyFullscreen() {
     const on = !!active && fullscreenSlug === active && offline.hidden;
     document.documentElement.classList.toggle('is-fullscreen', on);
-  }
-
-  function browserFullscreen(on) {
-    const current = document.fullscreenElement || document.webkitFullscreenElement;
-    const el = document.documentElement;
-    const call = on
-      ? (!current && (el.requestFullscreen || el.webkitRequestFullscreen))
-      : (current && (document.exitFullscreen || document.webkitExitFullscreen));
-    if (!call) return;
-    try {
-      const p = call.call(on ? el : document);
-      if (p && p.catch) p.catch(() => {}); // refused (no tap, iPhone): the sidebar is hidden anyway
-    } catch (e) { /* not supported here */ }
   }
 
   window.AtlasHome = {
@@ -232,7 +213,6 @@
       fullscreenSlug = on ? slug : '';
       try { localStorage.setItem(FULLSCREEN_KEY, fullscreenSlug); } catch (e) { /* private mode */ }
       applyFullscreen();
-      browserFullscreen(on);
       return on;
     },
   };
