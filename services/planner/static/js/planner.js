@@ -16,13 +16,12 @@ const API = (window.PLANNER_BASE || '') + '/api/planner';
 const REFRESH_MS = 5 * 60 * 1000;
 const CLOCK_MS = 60 * 1000;
 
-// Board geometry. A timed task has no length of its own; it is drawn as a
-// half-hour slot so it can sit next to whatever else happens then.
 const DEFAULT_SCROLL_HOUR = 7;
 const ZOOM_MIN = 24, ZOOM_MAX = 96, ZOOM_STEP = 8;
 const TASK_SLOT_MIN = 30;
-const EV_MIN_PX = 18, TASK_MIN_PX = 20;
-const ALLDAY_ROW_PX = 22, ALLDAY_MAX_ROWS = 4;
+const EV_MIN_PX = 24, TASK_MIN_PX = 24, EV_FULL_PX = 40;
+const OVERLAP_MAX_LVL = 4;
+const ALLDAY_MIN_PX = 31, ALLDAY_MAX_PX = 112;
 
 // ── State ──
 
@@ -43,7 +42,6 @@ let _hourPx = (() => {
   } catch { return 40; }
 })();
 
-// The calendar's "week starts on" setting (same origin, so its storage is ours to read).
 const _weekStartsSunday = (() => {
   try { return localStorage.getItem('cal-week-start') === 'sun'; } catch { return false; }
 })();
@@ -141,7 +139,6 @@ function _openService(slug, href) {
 
 // ── Small helpers ──
 
-// Only plain colour values make it into a style attribute.
 function _color(c) {
   return typeof c === 'string' && /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\))$/i.test(c.trim()) ? c.trim() : '';
 }
@@ -203,7 +200,6 @@ function _taskClasses(it) {
   return [`is-${it.status}`, it.late && it.status === 'open' ? 'is-late' : ''].filter(Boolean).join(' ');
 }
 
-// The tick circle: ticks an open task off, or undoes the latest tick.
 function _checkHTML(it) {
   if (it.status === 'expected') return `<span class="pl-tk-mark" aria-hidden="true">${ICONS.repeat}</span>`;
   const done = it.status === 'done';
@@ -212,9 +208,9 @@ function _checkHTML(it) {
   return `<button class="pl-check${done ? ' is-on' : ''}${_busy.has(it.key) ? ' is-busy' : ''}" type="button" data-key="${esc(it.key)}"${usable && !_busy.has(it.key) ? '' : ' disabled'} title="${esc(label)}" aria-label="${esc(label)}">${ICONS.check}</button>`;
 }
 
-function _whoDot(it) {
+function _taskStyle(it) {
   const c = _color(it.assignee_color);
-  return it.assignee && c ? `<span class="pl-tk-who" style="--c:${c}"></span>` : '';
+  return it.assignee && c ? `--c:${c};` : '';
 }
 
 // ── Header ──
@@ -249,8 +245,6 @@ function _headerHTML() {
 
 // ── Week board ──
 
-// Side-by-side columns for items that overlap on screen: each item gets a
-// left offset and width (fractions of the day) within its group of overlaps.
 function _layout(list) {
   const pxPerMin = _hourPx / 60;
   const items = list.map(x => {
@@ -259,17 +253,10 @@ function _layout(list) {
     return { ...x, top, height, bottom: top + height };
   }).sort((a, b) => a.top - b.top || b.height - a.height);
 
-  let group = [], colEnds = [], groupEnd = -Infinity;
-  const close = () => { group.forEach(it => { it.cols = colEnds.length; }); group = []; colEnds = []; };
-  for (const it of items) {
-    if (group.length && it.top >= groupEnd) { close(); groupEnd = -Infinity; }
-    let col = colEnds.findIndex(end => end <= it.top);
-    if (col === -1) { col = colEnds.length; colEnds.push(it.bottom); } else colEnds[col] = it.bottom;
-    it.col = col;
-    group.push(it);
-    groupEnd = Math.max(groupEnd, it.bottom);
-  }
-  close();
+  items.forEach((it, i) => {
+    const under = items.slice(0, i).filter(o => o.bottom > it.top);
+    it.lvl = Math.min(OVERLAP_MAX_LVL, under.reduce((m, o) => Math.max(m, o.lvl + 1), 0));
+  });
   return items;
 }
 
@@ -301,26 +288,27 @@ function _allDayEventHTML(ev) {
 }
 
 function _taskChipHTML(it) {
-  return `<div class="pl-tk ${_taskClasses(it)}" title="${esc(_taskTooltip(it))}">
-      ${_checkHTML(it)}<span class="pl-tk-name">${esc(it.title)}</span>${_whoDot(it)}
+  return `<div class="pl-tk ${_taskClasses(it)}" style="${_taskStyle(it)}" title="${esc(_taskTooltip(it))}">
+      ${_checkHTML(it)}<span class="pl-tk-text"><span class="pl-tk-name">${esc(it.title)}</span></span>
     </div>`;
 }
 
 function _blockHTML(p, nowMs) {
-  const pos = `top:${p.top}px;height:${p.height}px;--l:${p.col / p.cols};--w:${1 / p.cols};`;
+  const pos = `top:${p.top}px;min-height:${p.height}px;--lvl:${p.lvl};`;
   if (p.kind === 'tk') {
     const it = p.it;
-    return `<div class="pl-tk ${_taskClasses(it)}" style="${pos}" title="${esc(_taskTooltip(it))}">
-        ${_checkHTML(it)}<span class="pl-tk-time">${esc(it.time)}</span><span class="pl-tk-name">${esc(it.title)}</span>${_whoDot(it)}
+    return `<div class="pl-tk ${_taskClasses(it)}" style="${pos}${_taskStyle(it)}" title="${esc(_taskTooltip(it))}">
+        ${_checkHTML(it)}<span class="pl-tk-text"><span class="pl-tk-time">${esc(it.time)}</span> <span class="pl-tk-name">${esc(it.title)}</span></span>
       </div>`;
   }
   const ev = p.ev;
   const c = _color(ev.color);
   const past = new Date(ev.end).getTime() <= nowMs;
-  return `<div class="pl-ev${p.height < 32 ? ' is-short' : ''}${past ? ' is-past' : ''}" data-end="${esc(ev.end)}" style="${pos}${c ? `--c:${c};` : ''}" title="${esc(_evTooltip(ev))}">
-      <div class="pl-ev-name">${esc(ev.summary)}</div>
-      <div class="pl-ev-time">${esc(_evTime(ev))}</div>
-    </div>`;
+  const short = p.height < EV_FULL_PX;
+  const body = short
+    ? `<span class="pl-ev-time">${hhmm(p.from)}</span> <span class="pl-ev-name">${esc(ev.summary)}</span>`
+    : `<div class="pl-ev-name">${esc(ev.summary)}</div><div class="pl-ev-time">${esc(_evTime(ev))}</div>`;
+  return `<div class="pl-ev${short ? ' is-short' : ''}${past ? ' is-past' : ''}" data-end="${esc(ev.end)}" style="${pos}${c ? `--c:${c};` : ''}" title="${esc(_evTooltip(ev))}">${body}</div>`;
 }
 
 function _mealHTML(day) {
@@ -377,8 +365,6 @@ function _weekHTML() {
   const d = _data;
   const nowMs = Date.now();
   const days = _byDay();
-  const busiest = Math.max(...d.days.map(day => days[day].allday.length));
-  const rows = Math.max(1, Math.min(ALLDAY_MAX_ROWS, busiest));
 
   let rail = `
     <div class="pl-wk-rail">
@@ -393,7 +379,7 @@ function _weekHTML() {
   rail += `<div class="pl-wk-rail-meal">${ICONS.meal}<span>meal</span></div></div>`;
 
   return `
-    <section class="pl-week" style="--hour-px:${_hourPx}px;--allday-h:${rows * ALLDAY_ROW_PX + 5}px" aria-label="Week">
+    <section class="pl-week" style="--hour-px:${_hourPx}px" aria-label="Week">
       <div class="pl-wk-scroll">
         <div class="pl-wk-inner">
           ${rail}
@@ -420,8 +406,6 @@ function _whoHTML(name, color) {
   return `<span class="pl-who" style="--c:${c}"><span class="pl-dot"></span>${esc(name)}</span>`;
 }
 
-// One row in the list. ``later`` are the expected repeats of the same chore
-// this week, folded into the row instead of listed one by one.
 function _rowHTML(it, later = []) {
   const meta = [];
   let chip = '';
@@ -540,6 +524,7 @@ function _render() {
     </div>
     ${_datalistHTML()}`;
 
+  _fitAllDay();
   const scroller = root.querySelector('.pl-wk-scroll');
   if (keep) {
     scroller.scrollTop = keep.top;
@@ -547,6 +532,17 @@ function _render() {
     root.querySelector('.pl-main').scrollTop = keep.main;
   }
   if (!_positioned) _positionBoard(scroller);
+}
+
+// Every day's all-day strip gets the height of the fullest one (titles wrap,
+// so it is measured), so the hour lines stay level with the rail. Past the cap
+// a strip scrolls.
+function _fitAllDay() {
+  const week = document.querySelector('.pl-week');
+  if (!week) return;
+  week.style.setProperty('--allday-h', 'auto');
+  const tallest = Math.max(0, ...[...week.querySelectorAll('.pl-day-allday')].map(el => el.offsetHeight));
+  week.style.setProperty('--allday-h', `${Math.min(ALLDAY_MAX_PX, Math.max(ALLDAY_MIN_PX, tallest))}px`);
 }
 
 // First view: from 07:00, or around now when it is later than the board shows;
@@ -760,6 +756,8 @@ async function init() {
     else if (e.key === 't' || e.key === 'T') _go(0);
   });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !_editingMeal) _reload(); });
+  let resizeFrame = 0;
+  window.addEventListener('resize', () => { cancelAnimationFrame(resizeFrame); resizeFrame = requestAnimationFrame(_fitAllDay); });
   setInterval(_tick, CLOCK_MS);
 
   _start = _weekStartOf(_todayLocal());
