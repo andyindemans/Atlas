@@ -168,7 +168,7 @@ services:
     build:
       context: ../services/tasks
       dockerfile: Dockerfile
-    image: atlas/tasks:0.2.0
+    image: atlas/tasks:0.3.0
     container_name: tasks
     user: "${APP_UID}:${APP_GID}"
     volumes:
@@ -252,11 +252,52 @@ services:
 
       - "traefik.docker.network=${COMPOSE_NETWORK}"
 
+  planner:
+    build:
+      context: ../services/planner
+      dockerfile: Dockerfile
+    image: atlas/planner:0.1.0
+    container_name: planner
+    user: "${APP_UID}:${APP_GID}"
+    volumes:
+      - "../${PLANNER_DATA_DIR:?PLANNER_DATA_DIR must be set in scripts/.env}:/data"
+    environment:
+      - TZ=${SERVER_TIMEZONE}
+      - PLANNER_DB_PATH=/data/planner.db
+      - PLANNER_BASE_PATH=/planner
+      - CALENDAR_API_URL=http://calendar:8080
+      - TASKS_API_URL=http://tasks:8080
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8080/api/health', timeout=5)\" || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.planner.loadbalancer.server.port=8080"
+
+      - "traefik.http.routers.planner-path.rule=PathPrefix(`/planner`)"
+      - "traefik.http.routers.planner-path.entrypoints=https"
+      - "traefik.http.routers.planner-path.tls=true"
+      - "traefik.http.routers.planner-path.priority=100"
+      - "traefik.http.routers.planner-path.service=planner"
+
+      - "traefik.http.routers.planner-path.middlewares=planner-redirect,planner-coep"
+      - "traefik.http.middlewares.planner-coep.headers.customresponseheaders.Cross-Origin-Embedder-Policy=require-corp"
+
+      - "traefik.http.middlewares.planner-redirect.redirectregex.regex=^(https?://[^/]+)/planner$$"
+      - "traefik.http.middlewares.planner-redirect.redirectregex.replacement=$${1}/planner/"
+      - "traefik.http.middlewares.planner-redirect.redirectregex.permanent=true"
+
+      - "traefik.docker.network=${COMPOSE_NETWORK}"
+
   home:
     build:
       context: ../services/home
       dockerfile: Dockerfile
-    image: atlas/home:0.5.0
+    image: atlas/home:0.6.0
     container_name: home
     user: "${APP_UID}:${APP_GID}"
     environment:

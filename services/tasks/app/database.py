@@ -47,6 +47,8 @@ class Task(TimestampMixin, Base):
     so a late chore never leaves a backlog of missed dates behind. A one-off
     task has no interval and gets ``completed_at`` set instead.
     ``due_date`` is a local calendar date; NULL on a one-off means "whenever".
+    ``due_time`` is an optional local "HH:MM" on that date, kept across
+    repeats; it is cleared whenever the date is.
     """
 
     __tablename__ = "tasks"
@@ -58,6 +60,7 @@ class Task(TimestampMixin, Base):
     interval_value = Column(Integer, nullable=True)
     interval_unit = Column(String, nullable=True)  # 'day' | 'week' | 'month'
     due_date = Column(Date, nullable=True, index=True)
+    due_time = Column(String, nullable=True)        # 'HH:MM' local, or NULL
     last_done_at = Column(DateTime, nullable=True)  # UTC
     last_done_by = Column(String, nullable=True)    # person id
     completed_at = Column(DateTime, nullable=True)  # UTC; one-off tasks only
@@ -137,7 +140,7 @@ class StepCheck(Base):
 # whatever a database created by an earlier version lacks. Brand-new tables
 # need no entry. Renames and drops are not covered: do those as add-copy-drop.
 _ADDED_COLUMNS: dict[str, dict[str, str]] = {
-    # "tasks": {"priority": "INTEGER NOT NULL DEFAULT 0"},
+    "tasks": {"due_time": "VARCHAR"},
 }
 
 

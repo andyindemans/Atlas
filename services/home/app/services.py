@@ -44,6 +44,14 @@ SERVICES: tuple[Service, ...] = (
         health_url="http://overview:8080/api/health",
     ),
     Service(
+        slug="planner",
+        name="Planner",
+        tagline="Your week, laid out",
+        url="/planner/",
+        icon="planner",
+        health_url="http://planner:8080/api/health",
+    ),
+    Service(
         slug="calendar",
         name="Calendar",
         tagline="Your month, at a glance",

@@ -55,6 +55,11 @@ services:
       file: ./compose/compose-services.yaml
       service: overview
 
+  planner:
+    extends:
+      file: ./compose/compose-services.yaml
+      service: planner
+
   home:
     extends:
       file: ./compose/compose-services.yaml

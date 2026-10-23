@@ -14,6 +14,7 @@
 
   const ICONS = {
     overview: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>',
+    planner: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 9v12M15 9v12"/></svg>',
     calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
     tasks: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
     documents: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>',
@@ -33,6 +34,9 @@
   const statusSub = document.getElementById('status-sub');
 
   let active = null;            // slug of the service in the viewport
+  const FULLSCREEN_KEY = 'home-fullscreen';
+  let fullscreenSlug = '';      // service that asked for the sidebar to be hidden
+  try { fullscreenSlug = localStorage.getItem(FULLSCREEN_KEY) || ''; } catch (e) { /* private mode */ }
   const frames = new Map();     // slug -> iframe
   let status = {};              // slug -> { ok, latency_ms }
   let statusAt = null;          // Date of the last successful status fetch
@@ -128,6 +132,7 @@
     }
     offline.hidden = !show;
     if (show) loading.hidden = true;
+    applyFullscreen();
   }
 
   // ── Status ──
@@ -181,6 +186,56 @@
     }
     updateOffline();
   }
+
+  // ── Fullscreen ──
+
+  // A framed service can hide the sidebar to get the whole screen (the
+  // planner on a wall tablet) through window.parent.AtlasHome, and bring it
+  // back the same way. The choice is remembered on this device per service
+  // (see the inline script in index.html), and only applies while that
+  // service is the one showing and reachable: anywhere else its toggle would
+  // be out of reach. The browser's own fullscreen is asked for too; browsers
+  // only grant that on a tap, so after a reload just the sidebar stays hidden.
+
+  function frameSlug(win) {
+    for (const [slug, f] of frames) if (f.contentWindow === win) return slug;
+    return null;
+  }
+
+  function applyFullscreen() {
+    const on = !!active && fullscreenSlug === active && offline.hidden;
+    document.documentElement.classList.toggle('is-fullscreen', on);
+  }
+
+  function browserFullscreen(on) {
+    const current = document.fullscreenElement || document.webkitFullscreenElement;
+    const el = document.documentElement;
+    const call = on
+      ? (!current && (el.requestFullscreen || el.webkitRequestFullscreen))
+      : (current && (document.exitFullscreen || document.webkitExitFullscreen));
+    if (!call) return;
+    try {
+      const p = call.call(on ? el : document);
+      if (p && p.catch) p.catch(() => {}); // refused (no tap, iPhone): the sidebar is hidden anyway
+    } catch (e) { /* not supported here */ }
+  }
+
+  window.AtlasHome = {
+    isFullscreen(win) {
+      const slug = frameSlug(win);
+      return !!slug && slug === fullscreenSlug;
+    },
+    // Returns the new state, so the caller can update its toggle.
+    setFullscreen(win, on) {
+      const slug = frameSlug(win);
+      if (!slug) return false;
+      fullscreenSlug = on ? slug : '';
+      try { localStorage.setItem(FULLSCREEN_KEY, fullscreenSlug); } catch (e) { /* private mode */ }
+      applyFullscreen();
+      browserFullscreen(on);
+      return on;
+    },
+  };
 
   // ── Init ──
 

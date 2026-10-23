@@ -298,13 +298,14 @@ button.tk-toast-action:hover { background: color-mix(in srgb, var(--accent) 14%,
 .tk-input { background: color-mix(in srgb, var(--fg) 5%, var(--bg)); border: 1px solid var(--border); border-radius: 5px; padding: 7px 10px; color: var(--fg); font-size: 12px; width: 100%; }
 .tk-form-row > .tk-input { width: auto; flex: 1; min-width: 0; }
 .tk-form-row > .tk-input-num { flex: 0 0 72px; }
-.tk-form-row > .tk-input-date { flex: 0 1 180px; }
+.tk-form-row > .tk-input-date { flex: 0 1 160px; }
+.tk-form-row > .tk-input-time { flex: 0 1 118px; }
 .tk-input:focus { outline: none; border-color: var(--accent); }
 select.tk-input { appearance: auto; }
 select.tk-input option { background: var(--panel); color: var(--fg); }
 textarea.tk-input { resize: vertical; line-height: 1.5; }
-.tk-input[type="date"] { accent-color: var(--accent); color-scheme: dark; }
-:root.light .tk-input[type="date"] { color-scheme: light; }
+.tk-input[type="date"], .tk-input[type="time"] { accent-color: var(--accent); color-scheme: dark; }
+:root.light .tk-input[type="date"], :root.light .tk-input[type="time"] { color-scheme: light; }
 /* Routine step editor: one row per step, reorderable, each row remembers its step id. */
 .tk-step-editor { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 40vh; overflow-y: auto; }
 .tk-step-row { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 6px; background: color-mix(in srgb, var(--fg) 4%, transparent); }

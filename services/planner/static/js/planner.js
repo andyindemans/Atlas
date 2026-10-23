@@ -1,0 +1,769 @@
+/**
+ * Planner module — the week on one page: calendar events and tasks laid out
+ * per day and hour, the meal for each day underneath, and below the board
+ * every task of the week split into what is done and what is still to do.
+ * Backed by the FastAPI service under /api/planner, which reads the calendar
+ * and tasks services and keeps the meals itself.
+ */
+
+import {
+  ICONS, WEEKDAYS_LONG, WEEKDAYS_SHORT, MON_SHORT,
+  esc, readableTextColor, dateOf, ds, addDays, clock, hhmm, toMin,
+  fmtDayShort, fmtRange, isoWeekNumber, fmtInterval,
+} from './utils.js';
+
+const API = (window.PLANNER_BASE || '') + '/api/planner';
+const REFRESH_MS = 5 * 60 * 1000;
+const CLOCK_MS = 60 * 1000;
+
+// Board geometry. A timed task has no length of its own; it is drawn as a
+// half-hour slot so it can sit next to whatever else happens then.
+const DEFAULT_SCROLL_HOUR = 7;
+const ZOOM_MIN = 24, ZOOM_MAX = 96, ZOOM_STEP = 8;
+const TASK_SLOT_MIN = 30;
+const EV_MIN_PX = 18, TASK_MIN_PX = 20;
+const ALLDAY_ROW_PX = 22, ALLDAY_MAX_ROWS = 4;
+
+// ── State ──
+
+let _data = null;
+let _loadError = null;
+let _start = null;             // first day shown, YYYY-MM-DD
+let _loadedOn = null;          // the browser's date when the data was fetched
+let _refreshTimer = null;
+let _editingMeal = null;       // day whose meal is being typed
+let _renderDeferred = false;   // data arrived while a meal was being typed
+let _positioned = false;       // initial scroll of the board done
+const _busy = new Set();       // item keys with a request in flight
+
+let _hourPx = (() => {
+  try {
+    const v = parseInt(localStorage.getItem('planner-hour-px') || '', 10);
+    return Number.isFinite(v) && v >= ZOOM_MIN && v <= ZOOM_MAX ? v : 40;
+  } catch { return 40; }
+})();
+
+// The calendar's "week starts on" setting (same origin, so its storage is ours to read).
+const _weekStartsSunday = (() => {
+  try { return localStorage.getItem('cal-week-start') === 'sun'; } catch { return false; }
+})();
+
+// ── Toast ──
+
+let _toastTimer = null;
+function toast(msg) {
+  let el = document.getElementById('pl-toast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'pl-toast';
+    el.className = 'pl-toast';
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(_toastTimer);
+  _toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+}
+
+// ── API ──
+
+async function api(path, opts = {}) {
+  const res = await fetch(API + path, { headers: { 'Content-Type': 'application/json' }, cache: 'no-store', ...opts });
+  let data = null;
+  try { data = await res.json(); } catch { data = null; }
+  if (!res.ok) {
+    const detail = data && (typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail));
+    throw new Error(detail || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+function _weekStartOf(ymd) {
+  const d = dateOf(ymd);
+  d.setDate(d.getDate() - (_weekStartsSunday ? d.getDay() : (d.getDay() + 6) % 7));
+  return ds(d);
+}
+
+function _todayLocal() { return ds(new Date()); }
+
+// Returns false when the answer is for a week the user has already left.
+async function _load() {
+  const start = _start;
+  try {
+    const data = await api(`/week?start=${start}`);
+    if (start !== _start) return false;
+    _data = data;
+    _loadError = null;
+    _loadedOn = _todayLocal();
+  } catch (e) {
+    if (start !== _start) return false;
+    console.error('Planner: failed to load', e);
+    _loadError = e.message || 'Could not reach the planner service.';
+    if (_data && _data.start !== start) _data = null;
+    else if (_data) toast(`Could not refresh: ${_loadError}`);
+  }
+  return true;
+}
+
+async function _reload() {
+  _setRefreshing(true);
+  const current = await _load();
+  _setRefreshing(false);
+  if (!current) return;
+  if (_editingMeal) _renderDeferred = true;
+  else _render();
+  _scheduleRefresh();
+}
+
+function _scheduleRefresh() {
+  clearTimeout(_refreshTimer);
+  _refreshTimer = setTimeout(() => { if (!document.hidden) _reload(); else _scheduleRefresh(); }, REFRESH_MS);
+}
+
+function _go(weeks) {
+  _start = weeks === 0 ? _weekStartOf(_data?.today || _todayLocal()) : addDays(_start, 7 * weeks);
+  document.querySelector('.pl-main')?.classList.add('is-loading');
+  _reload();
+}
+
+// ── Links to the other services ──
+
+// Inside the home dashboard, switching the sidebar beats opening a new tab.
+function _openService(slug, href) {
+  try {
+    if (window.top !== window && window.top.location.hash !== undefined) {
+      window.top.location.hash = `#${slug}`;
+      return;
+    }
+  } catch { /* cross-origin top: fall through */ }
+  window.open(href, '_blank', 'noopener');
+}
+
+// ── Small helpers ──
+
+// Only plain colour values make it into a style attribute.
+function _color(c) {
+  return typeof c === 'string' && /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\))$/i.test(c.trim()) ? c.trim() : '';
+}
+
+function _dayLabel(ymd) {
+  const t = _data.today;
+  if (ymd === t) return 'Today';
+  if (ymd === addDays(t, 1)) return 'Tomorrow';
+  if (ymd === addDays(t, -1)) return 'Yesterday';
+  if (_data.days.includes(ymd)) return WEEKDAYS_LONG[dateOf(ymd).getDay()];
+  return fmtDayShort(ymd);
+}
+
+// The same, mid-sentence: "done today", "done Monday", "was due Sat 10 Oct".
+function _dayPhrase(ymd) {
+  const label = _dayLabel(ymd);
+  return ['Today', 'Tomorrow', 'Yesterday'].includes(label) ? label.toLowerCase() : label;
+}
+
+function _weekday(ymd) { return WEEKDAYS_SHORT[dateOf(ymd).getDay()]; }
+
+// The person ticking things off, as chosen in the tasks service ("I am").
+function _me() {
+  let id = '';
+  try { id = localStorage.getItem('tasks-me') || ''; } catch { /* ignore */ }
+  return _data.people.some(p => p.id === id) ? id : '';
+}
+
+function _evTime(ev) {
+  if (ev.all_day) {
+    const last = addDays(ev.end.slice(0, 10), -1);
+    return last > ev.start.slice(0, 10) ? `All day, until ${fmtDayShort(last)}` : 'All day';
+  }
+  const sameDay = ev.start.slice(0, 10) === ev.end.slice(0, 10);
+  return sameDay
+    ? `${clock(ev.start)}–${clock(ev.end)}`
+    : `${_weekday(ev.start.slice(0, 10))} ${clock(ev.start)} – ${_weekday(ev.end.slice(0, 10))} ${clock(ev.end)}`;
+}
+
+function _evTooltip(ev) {
+  return [ev.summary, _evTime(ev), ev.location, ev.calendar].filter(Boolean).join('\n');
+}
+
+function _taskTooltip(it) {
+  const lines = [it.title];
+  if (it.status === 'done') {
+    lines.push(`Done ${_dayPhrase(it.done_date)}${it.done_by ? ` by ${it.done_by}` : ''}`);
+    if (it.late) lines.push(`Was due ${fmtDayShort(it.due_date)}`);
+  } else if (it.status === 'expected') {
+    lines.push(`Expected, if it is done on time until then (repeats ${fmtInterval(it.interval_value, it.interval_unit)} after done)`);
+  } else {
+    lines.push(`Due ${fmtDayShort(it.due_date)}${it.time ? ` at ${it.time}` : ''}${it.late ? ' (late)' : ''}`);
+  }
+  if (it.assignee) lines.push(it.assignee);
+  return lines.join('\n');
+}
+
+function _taskClasses(it) {
+  return [`is-${it.status}`, it.late && it.status === 'open' ? 'is-late' : ''].filter(Boolean).join(' ');
+}
+
+// The tick circle: ticks an open task off, or undoes the latest tick.
+function _checkHTML(it) {
+  if (it.status === 'expected') return `<span class="pl-tk-mark" aria-hidden="true">${ICONS.repeat}</span>`;
+  const done = it.status === 'done';
+  const usable = !done || it.undoable;
+  const label = done ? (it.undoable ? `Undo “${it.title}”` : `“${it.title}” is done`) : `Mark “${it.title}” done`;
+  return `<button class="pl-check${done ? ' is-on' : ''}${_busy.has(it.key) ? ' is-busy' : ''}" type="button" data-key="${esc(it.key)}"${usable && !_busy.has(it.key) ? '' : ' disabled'} title="${esc(label)}" aria-label="${esc(label)}">${ICONS.check}</button>`;
+}
+
+function _whoDot(it) {
+  const c = _color(it.assignee_color);
+  return it.assignee && c ? `<span class="pl-tk-who" style="--c:${c}"></span>` : '';
+}
+
+// ── Header ──
+
+function _headerHTML() {
+  const d = _data;
+  const isThisWeek = d.days.includes(d.today);
+  const weekNo = isoWeekNumber(dateOf(d.days[_weekStartsSunday ? 1 : 0]));
+  const notes = [];
+  if (!d.calendar.ok) notes.push(`The calendar ${d.calendar.error || 'could not be reached'}, so events are missing. It may still be starting up.`);
+  if (!d.tasks.ok) notes.push(`The tasks service ${d.tasks.error || 'could not be reached'}, so tasks are missing. It may still be starting up.`);
+  return `
+    <header class="pl-header">
+      <div class="pl-toolbar">
+        <div class="pl-toolbar-nav">
+          <span class="pl-title">${esc(fmtRange(d.days[0], d.days[6]))}<span class="pl-week-no">W${weekNo}</span></span>
+          <span class="pl-step">
+            <button class="pl-nav pl-step-btn" type="button" data-act="prev" title="Previous week (←)" aria-label="Previous week">${ICONS.chevronLeft}</button>
+            <button class="pl-nav pl-step-btn" type="button" data-act="next" title="Next week (→)" aria-label="Next week">${ICONS.chevronRight}</button>
+          </span>
+          <button class="pl-nav pl-today-btn" type="button" data-act="this-week"${isThisWeek ? ' disabled' : ''} title="Back to this week (T)">This week</button>
+        </div>
+        <div class="pl-toolbar-right">
+          <span class="pl-legend" aria-hidden="true"><span><i class="pl-legend-ev"></i>Events</span><span><i class="pl-legend-tk"></i>Tasks</span></span>
+          <a class="pl-link" href="${esc(d.links.calendar)}" data-open="calendar">Calendar →</a>
+          <a class="pl-link" href="${esc(d.links.tasks)}" data-open="tasks">Tasks →</a>
+        </div>
+      </div>
+      ${notes.length ? `<div class="pl-notes">${notes.map(n => `<div class="pl-note">${ICONS.alert}<span>${esc(n)}</span></div>`).join('')}</div>` : ''}
+    </header>`;
+}
+
+// ── Week board ──
+
+// Side-by-side columns for items that overlap on screen: each item gets a
+// left offset and width (fractions of the day) within its group of overlaps.
+function _layout(list) {
+  const pxPerMin = _hourPx / 60;
+  const items = list.map(x => {
+    const top = x.from * pxPerMin;
+    const height = Math.max(x.kind === 'tk' ? TASK_MIN_PX : EV_MIN_PX, (x.to - x.from) * pxPerMin - 2);
+    return { ...x, top, height, bottom: top + height };
+  }).sort((a, b) => a.top - b.top || b.height - a.height);
+
+  let group = [], colEnds = [], groupEnd = -Infinity;
+  const close = () => { group.forEach(it => { it.cols = colEnds.length; }); group = []; colEnds = []; };
+  for (const it of items) {
+    if (group.length && it.top >= groupEnd) { close(); groupEnd = -Infinity; }
+    let col = colEnds.findIndex(end => end <= it.top);
+    if (col === -1) { col = colEnds.length; colEnds.push(it.bottom); } else colEnds[col] = it.bottom;
+    it.col = col;
+    group.push(it);
+    groupEnd = Math.max(groupEnd, it.bottom);
+  }
+  close();
+  return items;
+}
+
+function _byDay() {
+  const d = _data;
+  const days = Object.fromEntries(d.days.map(day => [day, { allday: [], timed: [] }]));
+  for (const ev of d.events) {
+    for (const seg of ev.segments) {
+      const slot = days[seg.date];
+      if (!slot) continue;
+      if (ev.all_day) slot.allday.push({ kind: 'ev', ev });
+      else slot.timed.push({ kind: 'ev', ev, from: seg.from, to: seg.to });
+    }
+  }
+  // Tasks carried over from before this week have no day here; the list below shows them.
+  for (const it of d.items) {
+    const slot = days[it.date];
+    if (!slot) continue;
+    const m = toMin(it.time);
+    if (m == null) slot.allday.push({ kind: 'tk', it });
+    else slot.timed.push({ kind: 'tk', it, from: m, to: Math.min(24 * 60, m + TASK_SLOT_MIN) });
+  }
+  return days;
+}
+
+function _allDayEventHTML(ev) {
+  const c = _color(ev.color);
+  return `<div class="pl-ad-ev" style="${c ? `--c:${c};--ink:${readableTextColor(c)}` : ''}" title="${esc(_evTooltip(ev))}">${esc(ev.summary)}</div>`;
+}
+
+function _taskChipHTML(it) {
+  return `<div class="pl-tk ${_taskClasses(it)}" title="${esc(_taskTooltip(it))}">
+      ${_checkHTML(it)}<span class="pl-tk-name">${esc(it.title)}</span>${_whoDot(it)}
+    </div>`;
+}
+
+function _blockHTML(p, nowMs) {
+  const pos = `top:${p.top}px;height:${p.height}px;--l:${p.col / p.cols};--w:${1 / p.cols};`;
+  if (p.kind === 'tk') {
+    const it = p.it;
+    return `<div class="pl-tk ${_taskClasses(it)}" style="${pos}" title="${esc(_taskTooltip(it))}">
+        ${_checkHTML(it)}<span class="pl-tk-time">${esc(it.time)}</span><span class="pl-tk-name">${esc(it.title)}</span>${_whoDot(it)}
+      </div>`;
+  }
+  const ev = p.ev;
+  const c = _color(ev.color);
+  const past = new Date(ev.end).getTime() <= nowMs;
+  return `<div class="pl-ev${p.height < 32 ? ' is-short' : ''}${past ? ' is-past' : ''}" data-end="${esc(ev.end)}" style="${pos}${c ? `--c:${c};` : ''}" title="${esc(_evTooltip(ev))}">
+      <div class="pl-ev-name">${esc(ev.summary)}</div>
+      <div class="pl-ev-time">${esc(_evTime(ev))}</div>
+    </div>`;
+}
+
+function _mealHTML(day) {
+  const meal = _data.meals[day] || '';
+  const label = meal ? `${meal} — click to change` : `Choose the meal for ${WEEKDAYS_LONG[dateOf(day).getDay()]}`;
+  return `
+    <div class="pl-day-meal" data-day="${day}">
+      <button class="pl-meal${meal ? '' : ' is-empty'}" type="button" data-act="meal" data-day="${day}" title="${esc(label)}" aria-label="${esc(label)}">
+        <span class="pl-meal-icon">${ICONS.meal}</span>
+        <span class="pl-meal-name">${meal ? esc(meal) : 'Add a meal'}</span>
+      </button>
+    </div>`;
+}
+
+function _nowTop() {
+  const n = new Date();
+  return (n.getHours() * 60 + n.getMinutes()) * (_hourPx / 60);
+}
+
+function _dayHTML(day, slot, nowMs) {
+  const d = _data;
+  const date = dateOf(day);
+  const isToday = day === d.today;
+  const counted = d.items.filter(it => it.date === day && it.status !== 'expected');
+  const done = counted.filter(it => it.status === 'done').length;
+  const withMonth = date.getDate() === 1 || day === d.days[0];
+  const cls = ['pl-day', isToday && 'is-today', day < d.today && 'is-past', (date.getDay() % 6 === 0) && 'is-weekend'].filter(Boolean).join(' ');
+
+  return `
+    <div class="${cls}" data-day="${day}">
+      <div class="pl-day-card">
+        <div class="pl-day-head" title="${esc(`${WEEKDAYS_LONG[date.getDay()]} ${date.getDate()} ${MON_SHORT[date.getMonth()]}`)}">
+          <div class="pl-day-name">
+            <span class="pl-day-dn">${WEEKDAYS_SHORT[date.getDay()]}</span>
+            <span class="pl-day-dt"><span>${date.getDate()}</span>${withMonth ? `<small>${MON_SHORT[date.getMonth()]}</small>` : ''}</span>
+          </div>
+          <div class="pl-day-stats">
+            ${counted.length ? `<span class="pl-day-stat${done === counted.length ? ' is-done' : ''}" title="${done} of ${counted.length} task${counted.length === 1 ? '' : 's'} done">${done}/${counted.length}</span>` : ''}
+          </div>
+        </div>
+        <div class="pl-day-allday">
+          ${slot.allday.map(x => x.kind === 'ev' ? _allDayEventHTML(x.ev) : _taskChipHTML(x.it)).join('')}
+        </div>
+        <div class="pl-day-grid">
+          ${_layout(slot.timed).map(p => _blockHTML(p, nowMs)).join('')}
+          ${isToday ? `<div class="pl-now" style="top:${_nowTop()}px"></div>` : ''}
+        </div>
+      </div>
+      ${_mealHTML(day)}
+    </div>`;
+}
+
+function _weekHTML() {
+  const d = _data;
+  const nowMs = Date.now();
+  const days = _byDay();
+  const busiest = Math.max(...d.days.map(day => days[day].allday.length));
+  const rows = Math.max(1, Math.min(ALLDAY_MAX_ROWS, busiest));
+
+  let rail = `
+    <div class="pl-wk-rail">
+      <div class="pl-wk-corner">
+        <div class="pl-wk-zoom-row">
+          <button class="pl-wk-zoom" type="button" data-act="zoom-out" title="Zoom out" aria-label="Zoom out"${_hourPx <= ZOOM_MIN ? ' disabled' : ''}>−</button>
+          <button class="pl-wk-zoom" type="button" data-act="zoom-in" title="Zoom in" aria-label="Zoom in"${_hourPx >= ZOOM_MAX ? ' disabled' : ''}>+</button>
+        </div>
+        <div class="pl-wk-allday-label">all day</div>
+      </div>`;
+  for (let h = 0; h < 24; h++) rail += `<div class="pl-wk-hour">${hhmm(h * 60)}</div>`;
+  rail += `<div class="pl-wk-rail-meal">${ICONS.meal}<span>meal</span></div></div>`;
+
+  return `
+    <section class="pl-week" style="--hour-px:${_hourPx}px;--allday-h:${rows * ALLDAY_ROW_PX + 5}px" aria-label="Week">
+      <div class="pl-wk-scroll">
+        <div class="pl-wk-inner">
+          ${rail}
+          <div class="pl-wk-cols">${d.days.map(day => _dayHTML(day, days[day], nowMs)).join('')}</div>
+        </div>
+      </div>
+    </section>`;
+}
+
+// ── Week tasks (below the board) ──
+
+function _emptyHTML(icon, title, msg, down = false) {
+  return `
+    <div class="pl-empty${down ? ' is-down' : ''}">
+      ${ICONS.big(icon)}
+      <div class="pl-empty-title">${esc(title)}</div>
+      ${msg ? `<div class="pl-empty-msg">${esc(msg)}</div>` : ''}
+    </div>`;
+}
+
+function _whoHTML(name, color) {
+  if (!name) return '';
+  const c = _color(color) || 'currentColor';
+  return `<span class="pl-who" style="--c:${c}"><span class="pl-dot"></span>${esc(name)}</span>`;
+}
+
+// One row in the list. ``later`` are the expected repeats of the same chore
+// this week, folded into the row instead of listed one by one.
+function _rowHTML(it, later = []) {
+  const meta = [];
+  let chip = '';
+  if (it.status === 'done') {
+    meta.push(`<span>Done ${esc(_dayPhrase(it.done_date))}${it.done_by ? ` by ${esc(it.done_by)}` : ''}</span>`);
+    if (it.late) meta.push(`<span>was due ${esc(_dayPhrase(it.due_date))}</span>`);
+    if (it.assignee && it.assignee !== it.done_by) meta.push(_whoHTML(it.assignee, it.assignee_color));
+  } else {
+    if (it.status === 'open') meta.push(`<span>${esc(_dayLabel(it.date))}${it.time ? ` · ${esc(it.time)}` : ''}</span>`);
+    else meta.push(`<span>Expected ${esc(later.map(x => _weekday(x.date)).join(', '))}</span>`);
+    if (it.assignee) meta.push(_whoHTML(it.assignee, it.assignee_color));
+    if (it.repeats) meta.push(`<span>${ICONS.repeat} ${esc(fmtInterval(it.interval_value, it.interval_unit))}</span>`);
+    if (it.status === 'open' && later.length) meta.push(`<span>then ${esc(later.map(x => _weekday(x.date)).join(', '))}</span>`);
+    if (it.status === 'open' && it.late) chip = '<span class="pl-chip pl-chip-hot">Late</span>';
+    else if (it.status === 'open' && it.date === _data.today) chip = '<span class="pl-chip pl-chip-hot">Today</span>';
+    else if (it.status === 'expected') chip = '<span class="pl-chip pl-chip-soft">Expected</span>';
+  }
+  const mark = it.status === 'expected' ? `<span class="pl-row-mark" aria-hidden="true">${ICONS.repeat}</span>` : _checkHTML(it);
+  return `
+    <div class="pl-row is-${it.status}" title="${esc(_taskTooltip(it))}">
+      ${mark}
+      <span class="pl-row-info">
+        <div class="pl-row-name">${esc(it.title)}</div>
+        <div class="pl-row-meta">${meta.join('<span>·</span>')}</div>
+      </span>
+      ${chip}
+    </div>`;
+}
+
+function _tasksCardHTML() {
+  const d = _data;
+  const link = `<a class="pl-link" href="${esc(d.links.tasks)}" data-open="tasks">Open tasks →</a>`;
+  const head = `
+    <div class="pl-card-head">
+      <span class="pl-card-icon">${ICONS.tasks}</span>
+      <span class="pl-card-name">Tasks this week</span>
+      ${link}
+    </div>`;
+
+  if (!d.tasks.ok) {
+    return `<section class="pl-card">${head}${_emptyHTML('alert', 'The tasks service is not answering', `It ${d.tasks.error || 'could not be reached'}. It may still be starting up.`, true)}</section>`;
+  }
+
+  const done = d.items.filter(i => i.status === 'done');
+  const open = d.items.filter(i => i.status === 'open');
+  const expected = d.items.filter(i => i.status === 'expected');
+  const total = done.length + open.length + expected.length;
+  if (!total) {
+    return `<section class="pl-card">${head}${_emptyHTML('tasks', 'No tasks this week', 'Tasks with a due date in this week show up here and on the board above.')}</section>`;
+  }
+
+  const laterOf = new Map();
+  for (const x of expected) {
+    if (!laterOf.has(x.task_id)) laterOf.set(x.task_id, []);
+    laterOf.get(x.task_id).push(x);
+  }
+  const todo = open.map(it => {
+    const later = laterOf.get(it.task_id) || [];
+    laterOf.delete(it.task_id);
+    return { sort: `${it.carried ? 0 : 1}${it.date}${it.time}`, html: _rowHTML(it, later) };
+  });
+  for (const later of laterOf.values()) {
+    todo.push({ sort: `1${later[0].date}${later[0].time}`, html: _rowHTML(later[0], later) });
+  }
+  todo.sort((a, b) => (a.sort < b.sort ? -1 : a.sort > b.sort ? 1 : 0));
+  const doneRows = [...done].sort((a, b) => (a.date + a.time < b.date + b.time ? -1 : 1));
+
+  const left = open.length + expected.length;
+  const pct = Math.round((done.length / total) * 100);
+  return `
+    <section class="pl-card" aria-label="Tasks this week">
+      ${head}
+      <div class="pl-progress">
+        <div class="pl-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done.length}"><span style="width:${pct}%"></span></div>
+        <span class="pl-progress-text">${done.length} of ${total} done${left ? ` · ${left} to go` : ''}</span>
+      </div>
+      <div class="pl-ov-cols">
+        <div class="pl-ov-col">
+          <div class="pl-ov-title">To do<span class="pl-ov-count">${left}</span></div>
+          ${todo.length ? todo.map(r => r.html).join('') : '<div class="pl-ov-empty">All done for this week.</div>'}
+        </div>
+        <div class="pl-ov-col">
+          <div class="pl-ov-title">Done<span class="pl-ov-count">${done.length}</span></div>
+          ${doneRows.length ? doneRows.map(it => _rowHTML(it)).join('') : '<div class="pl-ov-empty">Nothing ticked off yet.</div>'}
+        </div>
+      </div>
+    </section>`;
+}
+
+// ── Render ──
+
+function _datalistHTML() {
+  return `<datalist id="pl-meal-list">${(_data.meal_suggestions || []).map(m => `<option value="${esc(m)}"></option>`).join('')}</datalist>`;
+}
+
+function _render() {
+  const root = document.getElementById('pl-body');
+  if (!_data) {
+    root.innerHTML = `
+      <div class="pl-error-state">
+        <div class="pl-error-title">Could not load the planner</div>
+        <div class="pl-error-msg">${esc(_loadError || 'Unknown error.')}</div>
+        <button class="pl-btn pl-btn-primary" type="button" data-act="retry">Retry</button>
+      </div>`;
+    return;
+  }
+  const oldScroll = root.querySelector('.pl-wk-scroll');
+  const oldMain = root.querySelector('.pl-main');
+  const keep = oldScroll && { top: oldScroll.scrollTop, left: oldScroll.scrollLeft, main: oldMain.scrollTop };
+
+  root.innerHTML = `
+    ${_headerHTML()}
+    <div class="pl-main">
+      ${_weekHTML()}
+      ${_tasksCardHTML()}
+    </div>
+    ${_datalistHTML()}`;
+
+  const scroller = root.querySelector('.pl-wk-scroll');
+  if (keep) {
+    scroller.scrollTop = keep.top;
+    scroller.scrollLeft = keep.left;
+    root.querySelector('.pl-main').scrollTop = keep.main;
+  }
+  if (!_positioned) _positionBoard(scroller);
+}
+
+// First view: from 07:00, or around now when it is later than the board shows;
+// on a narrow screen also sideways to today.
+function _positionBoard(scroller) {
+  _positioned = true;
+  const cs = getComputedStyle(scroller.closest('.pl-week'));
+  const covered = parseFloat(cs.getPropertyValue('--head-h')) + parseFloat(cs.getPropertyValue('--allday-h')) + parseFloat(cs.getPropertyValue('--meal-h')) + 8;
+  const visible = Math.max(1, (scroller.clientHeight - covered) / _hourPx);
+  let hour = DEFAULT_SCROLL_HOUR;
+  const today = scroller.querySelector('.pl-day.is-today');
+  if (today) {
+    const n = new Date();
+    const now = n.getHours() + n.getMinutes() / 60;
+    if (now > hour + visible - 1) hour = Math.max(0, now - visible / 2);
+    if (scroller.scrollWidth > scroller.clientWidth) {
+      const rail = scroller.querySelector('.pl-wk-rail').offsetWidth;
+      scroller.scrollLeft = Math.max(0, today.offsetLeft - rail - 6);
+    }
+  }
+  scroller.scrollTop = hour * _hourPx;
+}
+
+// Keep the "now" line and past events current without re-fetching. After
+// midnight everything is re-fetched; a board that showed the current week
+// moves on with it when a new week starts.
+function _tick() {
+  if (!_data) return;
+  if (_todayLocal() !== _loadedOn) {
+    if (_start === _weekStartOf(_loadedOn)) _start = _weekStartOf(_todayLocal());
+    _reload();
+    return;
+  }
+  const now = Date.now();
+  document.querySelectorAll('.pl-now').forEach(el => { el.style.top = `${_nowTop()}px`; });
+  document.querySelectorAll('.pl-ev[data-end]').forEach(el => el.classList.toggle('is-past', new Date(el.dataset.end).getTime() <= now));
+}
+
+function _zoom(step) {
+  const next = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, _hourPx + step));
+  if (next === _hourPx) return;
+  const scroller = document.querySelector('.pl-wk-scroll');
+  const hourAtTop = scroller ? scroller.scrollTop / _hourPx : DEFAULT_SCROLL_HOUR;
+  _hourPx = next;
+  try { localStorage.setItem('planner-hour-px', String(next)); } catch { /* private mode */ }
+  _render();
+  const s = document.querySelector('.pl-wk-scroll');
+  if (s) s.scrollTop = hourAtTop * _hourPx;
+}
+
+// ── Meals ──
+
+function _editMeal(day) {
+  const wrap = document.querySelector(`.pl-day-meal[data-day="${day}"]`);
+  if (!wrap || _editingMeal === day) return;
+  const current = _data.meals[day] || '';
+  wrap.innerHTML = `
+    <div class="pl-meal-edit">
+      <span class="pl-meal-icon">${ICONS.meal}</span>
+      <input class="pl-meal-input" type="text" list="pl-meal-list" maxlength="200" autocomplete="off"
+        placeholder="What’s for dinner?" value="${esc(current)}" aria-label="Meal for ${esc(WEEKDAYS_LONG[dateOf(day).getDay()])}" />
+    </div>`;
+  _editingMeal = day;
+  const input = wrap.querySelector('input');
+  input.focus();
+  input.select();
+
+  let finished = false;
+  const finish = (save) => {
+    if (finished) return;
+    finished = true;
+    if (_editingMeal === day) _editingMeal = null;
+    const value = input.value.split(/\s+/).filter(Boolean).join(' ');
+    if (save && value !== current) _saveMeal(day, value, current);
+    if (_renderDeferred && !_editingMeal) { _renderDeferred = false; _render(); }
+    else _redrawMeal(day);
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(true));
+}
+
+function _redrawMeal(day) {
+  const wrap = document.querySelector(`.pl-day-meal[data-day="${day}"]`);
+  if (wrap) wrap.outerHTML = _mealHTML(day);
+}
+
+async function _saveMeal(day, value, previous) {
+  if (value) _data.meals[day] = value; else delete _data.meals[day];
+  try {
+    const r = await api(`/meals/${day}`, { method: 'PUT', body: JSON.stringify({ meal: value }) });
+    if (Array.isArray(r.suggestions)) {
+      _data.meal_suggestions = r.suggestions;
+      const list = document.getElementById('pl-meal-list');
+      if (list) list.outerHTML = _datalistHTML();
+    }
+  } catch (e) {
+    if (_data.start <= day && day < _data.end) {
+      if (previous) _data.meals[day] = previous; else delete _data.meals[day];
+      if (_editingMeal !== day) _redrawMeal(day);
+    }
+    toast(`Could not save the meal: ${e.message}`);
+  }
+}
+
+// ── Ticking tasks off ──
+
+async function _toggle(key) {
+  const it = _data.items.find(i => i.key === key);
+  if (!it || _busy.has(key) || it.status === 'expected') return;
+  if (it.status === 'done' && !it.undoable) return;
+  _busy.add(key);
+  document.querySelectorAll(`.pl-check[data-key="${CSS.escape(key)}"]`).forEach(b => { b.classList.add('is-busy'); b.disabled = true; });
+  try {
+    if (it.status === 'done') {
+      await api(`/completions/${encodeURIComponent(it.completion_id)}`, { method: 'DELETE' });
+      toast(`“${it.title}” is open again`);
+    } else {
+      const by = _me();
+      const r = await api(`/tasks/${encodeURIComponent(it.task_id)}/done`, { method: 'POST', body: JSON.stringify(by ? { by } : {}) });
+      const next = r && r.task && r.task.repeats && r.task.due_date ? ` Next time: ${fmtDayShort(r.task.due_date)}.` : '';
+      toast(`Done: ${it.title}.${next}`);
+    }
+  } catch (e) {
+    toast(`Could not update “${it.title}”: ${e.message}`);
+  } finally {
+    _busy.delete(key);
+  }
+  await _reload();
+}
+
+// ── Fullscreen ──
+
+// Inside the home dashboard the toggle hides its sidebar so the board gets the
+// whole screen (a wall tablet), and brings it back on the next press. Home
+// remembers the choice; opened on its own the page has no sidebar and no toggle.
+function _home() {
+  try { return window.parent !== window && window.parent.AtlasHome ? window.parent.AtlasHome : null; } catch { return null; }
+}
+
+function _syncFullscreen(on) {
+  const btn = document.getElementById('pl-fullscreen');
+  if (!btn) return;
+  const label = on ? 'Show the sidebar' : 'Fullscreen: hide the sidebar';
+  btn.innerHTML = on ? ICONS.shrink : ICONS.expand;
+  btn.title = label;
+  btn.setAttribute('aria-label', label);
+  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  btn.hidden = false;
+}
+
+// ── Theme ──
+
+function _setRefreshing(on) {
+  const btn = document.getElementById('pl-refresh');
+  if (!btn) return;
+  btn.classList.toggle('is-busy', on);
+  btn.disabled = on;
+}
+
+function _isLight() { return document.documentElement.classList.contains('light'); }
+
+function _setTheme(light) {
+  document.documentElement.classList.toggle('light', light);
+  try { localStorage.setItem('planner-theme', light ? 'light' : 'dark'); } catch { /* private mode */ }
+  const btn = document.getElementById('pl-theme-toggle');
+  if (btn) { btn.innerHTML = light ? ICONS.moon : ICONS.sun; btn.title = light ? 'Switch to dark theme' : 'Switch to light theme'; }
+}
+
+// ── Init ──
+
+async function init() {
+  let light = false;
+  try { light = localStorage.getItem('planner-theme') === 'light'; } catch { /* ignore */ }
+  _setTheme(light);
+  document.getElementById('pl-theme-toggle')?.addEventListener('click', () => _setTheme(!_isLight()));
+  const refresh = document.getElementById('pl-refresh');
+  if (refresh) { refresh.innerHTML = ICONS.refresh; refresh.addEventListener('click', () => _reload()); }
+  const home = _home();
+  if (home) {
+    _syncFullscreen(home.isFullscreen(window));
+    document.getElementById('pl-fullscreen')?.addEventListener('click', () => {
+      _syncFullscreen(home.setFullscreen(window, !home.isFullscreen(window)));
+    });
+  }
+
+  document.getElementById('pl-body').addEventListener('click', (e) => {
+    const link = e.target.closest('a[data-open]');
+    if (link) { e.preventDefault(); _openService(link.dataset.open, link.getAttribute('href')); return; }
+    const check = e.target.closest('.pl-check[data-key]');
+    if (check) { if (!check.disabled) _toggle(check.dataset.key); return; }
+    const act = e.target.closest('[data-act]');
+    if (!act || act.disabled) return;
+    switch (act.dataset.act) {
+      case 'prev': _go(-1); break;
+      case 'next': _go(1); break;
+      case 'this-week': _go(0); break;
+      case 'zoom-in': _zoom(ZOOM_STEP); break;
+      case 'zoom-out': _zoom(-ZOOM_STEP); break;
+      case 'meal': _editMeal(act.dataset.day); break;
+      case 'retry': _reload(); break;
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (!_data || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, textarea, select')) return;
+    if (e.key === 'ArrowLeft') _go(-1);
+    else if (e.key === 'ArrowRight') _go(1);
+    else if (e.key === 't' || e.key === 'T') _go(0);
+  });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !_editingMeal) _reload(); });
+  setInterval(_tick, CLOCK_MS);
+
+  _start = _weekStartOf(_todayLocal());
+  await _reload();
+}
+
+init();

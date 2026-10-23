@@ -1,6 +1,7 @@
 """FastAPI application entry point for the Atlas home dashboard."""
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -15,6 +16,30 @@ from .services import SERVICES, get_status
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+
+
+def _asset_version() -> str:
+    """Short hash of everything under static/, so the asset URLs in the served
+    HTML change whenever the files do and a redeploy is never served stale."""
+    h = hashlib.sha1()
+    for p in sorted(STATIC_DIR.rglob("*")):
+        if p.is_file():
+            h.update(p.relative_to(STATIC_DIR).as_posix().encode())
+            h.update(p.read_bytes())
+    return h.hexdigest()[:10]
+
+
+ASSET_VERSION = _asset_version()
+
+
+class RevalidatedStaticFiles(StaticFiles):
+    """Static files the browser must revalidate before reusing (see the
+    tasks service for the reasoning)."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 def _base_path() -> str:
@@ -40,7 +65,7 @@ app = FastAPI(
     root_path=BASE_PATH,
 )
 
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+app.mount("/static", RevalidatedStaticFiles(directory=STATIC_DIR), name="static")
 
 
 @app.middleware("http")
@@ -88,7 +113,8 @@ def no_service_worker():
 
 @app.get("/", include_in_schema=False)
 def index():
-    """Serve the UI shell with the base path and service list resolved."""
+    """Serve the UI shell with the base path, asset version and service list resolved."""
     html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
     services_json = json.dumps([s.public() for s in SERVICES]).replace("</", "<\\/")
-    return HTMLResponse(html.replace("__BASE_PATH__", BASE_PATH).replace("__SERVICES__", services_json))
+    html = html.replace("__BASE_PATH__", BASE_PATH).replace("__ASSET_VERSION__", ASSET_VERSION)
+    return HTMLResponse(html.replace("__SERVICES__", services_json), headers={"Cache-Control": "no-cache"})

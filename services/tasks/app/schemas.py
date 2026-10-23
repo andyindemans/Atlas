@@ -11,6 +11,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 _HEX_COLOR = r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+_HHMM = r"^(?:[01]\d|2[0-3]):[0-5]\d$"
 
 IntervalUnit = Literal["day", "week", "month"]
 Slot = Literal["morning", "evening", "anytime"]
@@ -33,6 +34,7 @@ class TaskCreate(BaseModel):
     interval_value: Optional[int] = Field(default=None, ge=1, le=999)
     interval_unit: Optional[IntervalUnit] = None
     due_date: Optional[date] = None
+    due_time: Optional[str] = Field(default=None, pattern=_HHMM)
 
 
 class TaskUpdate(BaseModel):
@@ -42,6 +44,7 @@ class TaskUpdate(BaseModel):
     interval_value: Optional[int] = Field(default=None, ge=1, le=999)
     interval_unit: Optional[IntervalUnit] = None
     due_date: Optional[date] = None
+    due_time: Optional[str] = Field(default=None, pattern=_HHMM)
 
 
 class DoneRequest(BaseModel):

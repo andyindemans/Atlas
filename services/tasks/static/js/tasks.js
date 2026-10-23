@@ -236,7 +236,7 @@ function _taskRowHTML(t, { compact = false } = {}) {
       <div class="tk-item-name">${esc(t.title)}</div>
       ${compact ? '' : `<div class="tk-item-meta">${_taskMeta(t)}</div>`}
     </div>
-    <span class="tk-due ${_dueClass(t)}">${esc(fmtDue(t))}</span>
+    <span class="tk-due ${_dueClass(t)}">${esc(fmtDue(t))}${t.due_time ? ` · ${esc(t.due_time)}` : ''}</span>
     ${compact ? '' : _whoHTML(t.assignee_id)}
     ${compact ? '' : `<button class="tk-item-more" data-more="${esc(t.id)}" title="More">${ICONS.more}</button>`}
   </div>`;
@@ -687,6 +687,7 @@ function _showTaskForm(existing) {
         <div class="tk-form-row">
           <span class="tk-form-label" id="tk-f-due-label">${repeats ? 'Next time' : 'Due'}</span>
           <input class="tk-input tk-input-date" type="date" name="due_date" value="${esc(t.due_date || '')}" />
+          <input class="tk-input tk-input-time" type="time" name="due_time" value="${esc(t.due_time || '')}" title="Time of day (optional)" aria-label="Time of day (optional)" />
           <button type="button" class="tk-btn tk-btn-ghost" id="tk-f-due-clear"${repeats ? ' hidden' : ''}>Whenever</button>
         </div>
         <textarea class="tk-input" name="notes" rows="3" maxlength="5000" placeholder="Notes (optional)">${esc(t.notes || '')}</textarea>
@@ -711,7 +712,7 @@ function _showTaskForm(existing) {
     overlay.querySelector('#tk-f-due-label').textContent = repeats ? 'Next time' : 'Due';
     if (repeats && !form.due_date.value) form.due_date.value = _data.today;
   }));
-  overlay.querySelector('#tk-f-due-clear').addEventListener('click', () => { form.due_date.value = ''; });
+  overlay.querySelector('#tk-f-due-clear').addEventListener('click', () => { form.due_date.value = ''; form.due_time.value = ''; });
   overlay.querySelector('#tk-f-del')?.addEventListener('click', async () => {
     if (await _confirmDeleteTask(existing)) close();
   });
@@ -729,6 +730,7 @@ function _showTaskForm(existing) {
       interval_value: repeats ? n : null,
       interval_unit: repeats ? form.interval_unit.value : null,
       due_date: form.due_date.value || null,
+      due_time: (form.due_date.value && form.due_time.value) || null,
     };
     const submit = form.querySelector('[type="submit"]');
     submit.disabled = true;

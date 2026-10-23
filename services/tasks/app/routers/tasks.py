@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dateutil.relativedelta import relativedelta
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import and_, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -30,6 +31,7 @@ _SLOT_ORDER = {"morning": 0, "evening": 1, "anytime": 2}
 _UNIT_DAYS = {"day": 1, "week": 7, "month": 30}  # only used to rank lateness
 _ONE_OFF_SCALE_DAYS = 7
 _SOON_DAYS = 7
+_MAX_RANGE_DAYS = 62
 
 
 # ── time ─────────────────────────────────────────────────────────────────────
@@ -52,6 +54,16 @@ def _utcnow() -> datetime:
 
 def _iso_utc(dt: datetime | None) -> str:
     return dt.isoformat() + "Z" if dt else ""
+
+
+def _utc_of_local_midnight(d: date) -> datetime:
+    """Naive UTC instant at which the local day ``d`` starts."""
+    local = datetime.combine(d, datetime.min.time(), tzinfo=_zone())
+    return local.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def _local_date_of(utc: datetime) -> date:
+    return utc.replace(tzinfo=timezone.utc).astimezone(_zone()).date()
 
 
 def _current_slot(now: datetime) -> str | None:
@@ -120,6 +132,7 @@ def _task_to_dict(t: Task, today: date) -> dict:
         "interval_unit": t.interval_unit or "",
         "repeats": t.interval_value is not None,
         "due_date": t.due_date.isoformat() if t.due_date else "",
+        "due_time": (t.due_time or "") if t.due_date else "",
         "days_until": (t.due_date - today).days if t.due_date else None,
         "is_due": _is_due(t, today),
         "last_done_at": _iso_utc(t.last_done_at),
@@ -270,6 +283,62 @@ def overview(db: Session = Depends(get_db)):
     }
 
 
+@router.get("/range")
+def task_range(start: date, end: date, db: Session = Depends(get_db)):
+    """What a planner needs for the local days ``start`` up to (not including) ``end``.
+
+    ``tasks``: every active task with a due date before ``end``, overdue ones
+    included, so a week view can carry them over and project repeats forward.
+    ``completions``: every "done" that was either due in the range or ticked
+    off in it, oldest first. ``is_latest`` marks the ones that can be undone.
+    """
+    if end <= start:
+        raise HTTPException(400, "end must be after start")
+    if (end - start).days > _MAX_RANGE_DAYS:
+        raise HTTPException(400, f"The range can span at most {_MAX_RANGE_DAYS} days.")
+    today = _now_local().date()
+
+    tasks = (
+        db.query(Task)
+        .filter(Task.completed_at.is_(None), Task.due_date.isnot(None), Task.due_date < end)
+        .order_by(Task.due_date, Task.created_at).all()
+    )
+
+    lo, hi = _utc_of_local_midnight(start), _utc_of_local_midnight(end)
+    rows = (
+        db.query(Completion).join(Task)
+        .filter(or_(
+            and_(Completion.done_at >= lo, Completion.done_at < hi),
+            and_(Completion.prev_due_date >= start, Completion.prev_due_date < end),
+        ))
+        .order_by(Completion.done_at).all()
+    )
+    latest: dict[str, datetime] = {}
+    if rows:
+        task_ids = {c.task_id for c in rows}
+        latest = dict(
+            db.query(Completion.task_id, func.max(Completion.done_at))
+            .filter(Completion.task_id.in_(task_ids)).group_by(Completion.task_id).all()
+        )
+    completions = [{
+        "id": c.id,
+        "task": _task_to_dict(c.task, today),
+        "person_id": c.person_id or "",
+        "done_at": _iso_utc(c.done_at),
+        "done_date": _local_date_of(c.done_at).isoformat(),
+        "prev_due_date": c.prev_due_date.isoformat() if c.prev_due_date else "",
+        "is_latest": latest.get(c.task_id) == c.done_at,
+    } for c in rows]
+
+    people = db.query(Person).order_by(Person.created_at).all()
+    return {
+        "today": today.isoformat(),
+        "people": [_person_to_dict(p) for p in people],
+        "tasks": [_task_to_dict(t, today) for t in tasks],
+        "completions": completions,
+    }
+
+
 # ── what now? ────────────────────────────────────────────────────────────────
 
 @router.get("/next")
@@ -370,6 +439,7 @@ def create_task(data: TaskCreate, db: Session = Depends(get_db)):
         interval_value=data.interval_value,
         interval_unit=data.interval_unit,
         due_date=due,
+        due_time=data.due_time if due else None,
     )
     db.add(t)
     db.commit()
@@ -392,9 +462,13 @@ def update_task(task_id: str, data: TaskUpdate, db: Session = Depends(get_db)):
         t.interval_unit = data.interval_unit
     if "due_date" in sent:
         t.due_date = data.due_date
+    if "due_time" in sent:
+        t.due_time = data.due_time
     today = _now_local().date()
     if t.interval_value and t.due_date is None:
         t.due_date = today
+    if t.due_date is None:
+        t.due_time = None
     db.commit()
     return {"ok": True, "task": _task_to_dict(t, today)}
 

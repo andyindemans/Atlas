@@ -5,10 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>ATLAS</title>
   <link rel="icon" href="__BASE_PATH__/static/img/logo.svg" />
-  <link rel="stylesheet" href="__BASE_PATH__/static/css/style.css" />
+  <link rel="stylesheet" href="__BASE_PATH__/static/css/style.css?v=__ASSET_VERSION__" />
   <script>
     window.HOME_BASE = '__BASE_PATH__';
     window.HOME_SERVICES = __SERVICES__;
+    // A service that hid the sidebar (see Fullscreen in home.js) gets it hidden
+    // again before first paint when it is the one about to be shown.
+    try {
+      var fs = localStorage.getItem('home-fullscreen') || '';
+      var m = location.hash.match(/^#([a-z0-9-]+)$/i);
+      var first = window.HOME_SERVICES[0];
+      if (fs && fs === (m ? m[1] : first && first.slug)) document.documentElement.classList.add('is-fullscreen');
+    } catch (e) {}
   </script>
 </head>
 <body>
@@ -48,6 +56,6 @@
       </div>
     </main>
   </div>
-  <script src="__BASE_PATH__/static/js/home.js"></script>
+  <script src="__BASE_PATH__/static/js/home.js?v=__ASSET_VERSION__"></script>
 </body>
 </html>
