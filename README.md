@@ -56,3 +56,21 @@ Verify `docker-compose` version.
 ```bash
 docker-compose --version
 ```
+
+
+# Data and backups
+
+The Calendar, Tasks, Overview and Planner services store their data in the `postgres` service (`compose/compose-core.yaml`). Each service has its own database and login role, with the passwords from `.env`. PostgreSQL publishes no ports and is only reachable from the other containers.
+
+Back up all four databases into one file:
+```bash
+docker exec postgres pg_dumpall -U postgres --clean --if-exists > atlas-backup.sql
+```
+
+Restore such a file over the current data:
+```bash
+docker stop calendar tasks overview planner
+docker exec -i postgres psql -U postgres -q -o /dev/null < atlas-backup.sql
+./start.sh
+```
+The two errors about the role `postgres` (it cannot be dropped and already exists) are expected.
