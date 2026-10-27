@@ -28,7 +28,7 @@ services:
       - "traefik.http.routers.searxng-path.priority=100"
       - "traefik.http.routers.searxng-path.service=searxng"
 
-      - "traefik.http.routers.searxng-path.middlewares=searxng-redirect,searxng-prefix"
+      - "traefik.http.routers.searxng-path.middlewares=atlas-auth@docker,searxng-redirect,searxng-prefix"
 
       - "traefik.http.middlewares.searxng-prefix.headers.customrequestheaders.X-Script-Name=/search"
 
@@ -114,7 +114,7 @@ services:
       - "traefik.http.routers.calendar-path.priority=100"
       - "traefik.http.routers.calendar-path.service=calendar"
 
-      - "traefik.http.routers.calendar-path.middlewares=calendar-redirect"
+      - "traefik.http.routers.calendar-path.middlewares=atlas-auth@docker,calendar-redirect"
 
       - "traefik.http.middlewares.calendar-redirect.redirectregex.regex=^(https?://[^/]+)/calendar$$"
       - "traefik.http.middlewares.calendar-redirect.redirectregex.replacement=$${1}/calendar/"
@@ -154,7 +154,7 @@ services:
       - "traefik.http.routers.tasks-path.priority=100"
       - "traefik.http.routers.tasks-path.service=tasks"
 
-      - "traefik.http.routers.tasks-path.middlewares=tasks-redirect"
+      - "traefik.http.routers.tasks-path.middlewares=atlas-auth@docker,tasks-redirect"
 
       - "traefik.http.middlewares.tasks-redirect.redirectregex.regex=^(https?://[^/]+)/tasks$$"
       - "traefik.http.middlewares.tasks-redirect.redirectregex.replacement=$${1}/tasks/"
@@ -204,7 +204,7 @@ services:
       - "traefik.http.routers.overview-path.priority=100"
       - "traefik.http.routers.overview-path.service=overview"
 
-      - "traefik.http.routers.overview-path.middlewares=overview-redirect"
+      - "traefik.http.routers.overview-path.middlewares=atlas-auth@docker,overview-redirect"
 
       - "traefik.http.middlewares.overview-redirect.redirectregex.regex=^(https?://[^/]+)/overview$$"
       - "traefik.http.middlewares.overview-redirect.redirectregex.replacement=$${1}/overview/"
@@ -246,7 +246,7 @@ services:
       - "traefik.http.routers.planner-path.priority=100"
       - "traefik.http.routers.planner-path.service=planner"
 
-      - "traefik.http.routers.planner-path.middlewares=planner-redirect"
+      - "traefik.http.routers.planner-path.middlewares=atlas-auth@docker,planner-redirect"
 
       - "traefik.http.middlewares.planner-redirect.redirectregex.regex=^(https?://[^/]+)/planner$$"
       - "traefik.http.middlewares.planner-redirect.redirectregex.replacement=$${1}/planner/"
@@ -281,7 +281,7 @@ services:
       - "traefik.http.routers.home-path.priority=100"
       - "traefik.http.routers.home-path.service=home"
 
-      - "traefik.http.routers.home-path.middlewares=home-redirect"
+      - "traefik.http.routers.home-path.middlewares=atlas-auth@docker,home-redirect"
 
       - "traefik.http.middlewares.home-redirect.redirectregex.regex=^(https?://[^/]+)/home$$"
       - "traefik.http.middlewares.home-redirect.redirectregex.replacement=$${1}/home/"

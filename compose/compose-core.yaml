@@ -34,10 +34,19 @@ services:
       - "--entrypoints.https.http.tls.certresolver=le"
       - "--entrypoints.https.http.tls.domains[0].main=${SERVER_DOMAIN}"
       - "--entrypoints.https.http.tls.domains[0].sans=*.${SERVER_DOMAIN}"
+
+      # HTTPS for admin pages that must never be public (the Keycloak admin
+      # console). Like the dashboard, its port is published on SERVER_LAN_IP
+      # only, so forwarding 443 on the router does not expose it.
+      - "--entrypoints.lan.address=:8443"
+      - "--entrypoints.lan.http.tls.certresolver=le"
+      - "--entrypoints.lan.http.tls.domains[0].main=${SERVER_DOMAIN}"
+      - "--entrypoints.lan.http.tls.domains[0].sans=*.${SERVER_DOMAIN}"
     ports:
       - "${TRAEFIK_HTTP_PORT}:${TRAEFIK_HTTP_PORT}"
       - "${TRAEFIK_HTTPS_PORT}:${TRAEFIK_HTTPS_PORT}"
       - "${SERVER_LAN_IP:?SERVER_LAN_IP must be set in .env}:${TRAEFIK_DASHBOARD_PORT:-8080}:8080"
+      - "${SERVER_LAN_IP:?SERVER_LAN_IP must be set in .env}:${TRAEFIK_LAN_PORT:-8443}:8443"
     volumes:
       - "${DOCKER_SOCK}:/var/run/docker.sock:ro"
       - "../${TRAEFIK_DATA_DIR:?TRAEFIK_DATA_DIR must be set in scripts/.env}:/letsencrypt"
@@ -99,10 +108,11 @@ services:
       - PGUSER=postgres
       - PGDATABASE=postgres
       - PGPASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
-      - ATLAS_DATABASES=calendar tasks overview planner
+      - ATLAS_DATABASES=calendar tasks overview planner keycloak
       - CALENDAR_DB_PASSWORD=${CALENDAR_DB_PASSWORD:?CALENDAR_DB_PASSWORD must be set in .env}
       - TASKS_DB_PASSWORD=${TASKS_DB_PASSWORD:?TASKS_DB_PASSWORD must be set in .env}
       - OVERVIEW_DB_PASSWORD=${OVERVIEW_DB_PASSWORD:?OVERVIEW_DB_PASSWORD must be set in .env}
       - PLANNER_DB_PASSWORD=${PLANNER_DB_PASSWORD:?PLANNER_DB_PASSWORD must be set in .env}
+      - KEYCLOAK_DB_PASSWORD=${KEYCLOAK_DB_PASSWORD:?KEYCLOAK_DB_PASSWORD must be set in .env}
     entrypoint: ["/bin/bash", "/usr/local/bin/provision.sh"]
     restart: "no"

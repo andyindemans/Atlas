@@ -1,0 +1,118 @@
+---
+name: atlas
+services:
+  # Identity provider. Users and their second factors live in the "atlas"
+  # realm (resources/keycloak/atlas-realm.json, imported on the first start
+  # only). Publicly, Traefik only routes that realm's endpoints and the theme
+  # assets of its login pages; the admin console and the master realm are only
+  # reachable on the LAN-only "lan" entrypoint (see compose-core.yaml).
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.1
+    container_name: keycloak
+    command: ["start", "--import-realm"]
+    depends_on:
+      postgres-init:
+        condition: service_completed_successfully
+    volumes:
+      - "../resources/keycloak:/opt/keycloak/data/import:ro"
+    environment:
+      - TZ=${SERVER_TIMEZONE}
+      - KC_DB=postgres
+      - KC_DB_URL_HOST=postgres
+      - KC_DB_URL_DATABASE=keycloak
+      - KC_DB_USERNAME=keycloak
+      - KC_DB_PASSWORD=${KEYCLOAK_DB_PASSWORD:?KEYCLOAK_DB_PASSWORD must be set in .env}
+
+      - KC_HTTP_ENABLED=true
+      - KC_PROXY_HEADERS=xforwarded
+      - KC_HOSTNAME=https://${KEYCLOAK_HOSTNAME:?KEYCLOAK_HOSTNAME must be set in .env}:${TRAEFIK_LAN_PORT:-8443}
+      - KC_HEALTH_ENABLED=true
+      - JAVA_OPTS_KC_HEAP=-Xms64m -Xmx512m
+
+      - KC_BOOTSTRAP_ADMIN_USERNAME=${KEYCLOAK_ADMIN_USER:-admin}
+      - KC_BOOTSTRAP_ADMIN_PASSWORD=${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD must be set in .env}
+
+      - ATLAS_DOMAIN=${SERVER_DOMAIN}
+      - ATLAS_KEYCLOAK_URL=https://${KEYCLOAK_HOSTNAME}
+      - ATLAS_GATEWAY_CLIENT_SECRET=${OAUTH2_PROXY_CLIENT_SECRET:?OAUTH2_PROXY_CLIENT_SECRET must be set in .env}
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+    restart: unless-stopped
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.keycloak.loadbalancer.server.port=8080"
+
+      - "traefik.http.routers.keycloak.rule=Host(`${KEYCLOAK_HOSTNAME}`) && (PathPrefix(`/realms/atlas/`) || PathPrefix(`/resources/`))"
+      - "traefik.http.routers.keycloak.entrypoints=https"
+      - "traefik.http.routers.keycloak.tls=true"
+      - "traefik.http.routers.keycloak.service=keycloak"
+
+      - "traefik.http.routers.keycloak-admin.rule=Host(`${KEYCLOAK_HOSTNAME}`)"
+      - "traefik.http.routers.keycloak-admin.entrypoints=lan"
+      - "traefik.http.routers.keycloak-admin.tls=true"
+      - "traefik.http.routers.keycloak-admin.service=keycloak"
+
+      - "traefik.docker.network=${COMPOSE_NETWORK}"
+
+  oauth2-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.5
+    container_name: oauth2-proxy
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    command:
+      - "--http-address=0.0.0.0:4180"
+      - "--reverse-proxy=true"
+      - "--upstream=static://202"
+
+      - "--provider=keycloak-oidc"
+      - "--provider-display-name=Atlas"
+      - "--client-id=atlas-gateway"
+      - "--code-challenge-method=S256"
+      - "--redirect-url=https://${SERVER_DOMAIN}/oauth2/callback"
+      - "--oidc-issuer-url=https://${KEYCLOAK_HOSTNAME}/realms/atlas"
+      - "--skip-oidc-discovery=true"
+      - "--login-url=https://${KEYCLOAK_HOSTNAME}/realms/atlas/protocol/openid-connect/auth"
+      - "--redeem-url=http://keycloak:8080/realms/atlas/protocol/openid-connect/token"
+      - "--oidc-jwks-url=http://keycloak:8080/realms/atlas/protocol/openid-connect/certs"
+      - "--profile-url=http://keycloak:8080/realms/atlas/protocol/openid-connect/userinfo"
+      - "--validate-url=http://keycloak:8080/realms/atlas/protocol/openid-connect/userinfo"
+      - "--backend-logout-url=http://keycloak:8080/realms/atlas/protocol/openid-connect/logout?id_token_hint={id_token}"
+
+      - "--email-domain=*"
+      - "--insecure-oidc-allow-unverified-email=true"
+      - "--skip-provider-button=true"
+
+      - "--cookie-name=_atlas_auth"
+      - "--cookie-secure=true"
+      - "--cookie-samesite=lax"
+      - "--cookie-expire=720h"
+      - "--cookie-refresh=15m"
+      - "--set-xauthrequest=true"
+
+      - "--skip-jwt-bearer-tokens=true"
+      - "--bearer-token-login-fallback=false"
+      - "--api-route=^/[^/]+/api/"
+    environment:
+      - OAUTH2_PROXY_CLIENT_SECRET=${OAUTH2_PROXY_CLIENT_SECRET:?OAUTH2_PROXY_CLIENT_SECRET must be set in .env}
+      - OAUTH2_PROXY_COOKIE_SECRET=${OAUTH2_PROXY_COOKIE_SECRET:?OAUTH2_PROXY_COOKIE_SECRET must be set in .env}
+    restart: unless-stopped
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.oauth2-proxy.loadbalancer.server.port=4180"
+
+      - "traefik.http.routers.oauth2-proxy.rule=PathPrefix(`/oauth2/`)"
+      - "traefik.http.routers.oauth2-proxy.entrypoints=https"
+      - "traefik.http.routers.oauth2-proxy.tls=true"
+      - "traefik.http.routers.oauth2-proxy.priority=100"
+      - "traefik.http.routers.oauth2-proxy.service=oauth2-proxy"
+
+      - "traefik.http.middlewares.atlas-auth.forwardauth.address=http://oauth2-proxy:4180/"
+      - "traefik.http.middlewares.atlas-auth.forwardauth.authResponseHeaders=X-Auth-Request-User,X-Auth-Request-Email,X-Auth-Request-Preferred-Username,X-Auth-Request-Groups"
+      - "traefik.http.middlewares.atlas-auth.forwardauth.addAuthCookiesToResponse=_atlas_auth,_atlas_auth_0,_atlas_auth_1,_atlas_auth_2"
+
+      - "traefik.docker.network=${COMPOSE_NETWORK}"
