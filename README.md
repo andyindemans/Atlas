@@ -78,7 +78,7 @@ The two errors about the role `postgres` (it cannot be dropped and already exist
 
 # Sign-in
 
-Every service behind Traefik requires a sign-in through Keycloak (`compose/compose-auth.yaml`). oauth2-proxy checks each request for Traefik (the `atlas-auth` middleware): a browser without a session is sent to the Keycloak login page, and the mobile app can send a Keycloak access token instead. If oauth2-proxy is down, Traefik serves nothing rather than serving everything.
+Every service behind Traefik requires a sign-in through Keycloak (`compose/compose-auth.yaml`). oauth2-proxy checks each request for Traefik (the `atlas-auth` middleware): a browser without a session is sent to the Keycloak login page, and the mobile app can send a Keycloak access token instead. Paperless apps use a Paperless API token (see [Paperless apps](#paperless-apps)). If oauth2-proxy is down, Traefik serves nothing rather than serving everything.
 
 ## First start
 
@@ -103,6 +103,14 @@ From the LAN, `KEYCLOAK_HOSTNAME` has to resolve to `SERVER_LAN_IP`. That is the
 
 Keycloak has a public client `atlas-mobile` for it: authorization code flow with PKCE (S256), redirect URI `atlas://oauth/callback` (change it in the admin console once the app's scheme is settled). The app calls the same URLs as the browser with `Authorization: Bearer <access token>`, e.g. `https://<SERVER_DOMAIN>/tasks/api/tasks/overview`. An invalid token gets a 403; no token on an `/api/` path gets a 401.
 
+## Paperless apps
+
+Paperless's own apps and integrations (mobile apps, scan-to-Paperless apps, Home Assistant, ...) cannot sign in through Keycloak. They use a Paperless API token instead: sign in to Paperless in the browser, open My Profile and generate an API auth token, then give the app `https://<SERVER_DOMAIN>/paperless` and that token (choose token login, not username and password).
+
+Requests to `/paperless/api/` with `Authorization: Token <token>` skip oauth2-proxy (the `paperless-token` router in `compose/compose-documents.yaml`). Traefik first asks Paperless whether the token is valid and answers a 401 itself if it is not, so nothing reaches Paperless without either an Atlas session or a valid token. Signing in to Paperless with a username and password (`/paperless/api/token/`, Basic auth) still requires an Atlas session, as it would otherwise allow guessing passwords without the one-time code. Generating a new token in My Profile revokes the old one.
+
+The post-consume enrichment (`resources/llm/enrich.py`) is not affected: it calls Paperless, Ollama and the calendar directly on the Docker network, never through Traefik.
+
 ## Adding a service
 
-Put `atlas-auth@docker` first in the service's Traefik router middlewares (see the existing services in `compose/compose-services.yaml`). A router without it is reachable by anyone.
+Put `atlas-auth@docker` first in the service's Traefik router middlewares (see the existing services in `compose/compose-services.yaml`). A router without it is reachable by anyone. The only exception is `paperless-token`, which Paperless's token check guards instead (see above).

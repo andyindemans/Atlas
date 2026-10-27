@@ -62,4 +62,15 @@ services:
 
       - "traefik.http.routers.paperless-path.middlewares=atlas-auth@docker"
 
+      - "traefik.http.routers.paperless-token.rule=PathPrefix(`/paperless/api/`) && HeaderRegexp(`Authorization`, `(?i)^token `)"
+      - "traefik.http.routers.paperless-token.entrypoints=https"
+      - "traefik.http.routers.paperless-token.tls=true"
+      - "traefik.http.routers.paperless-token.priority=110"
+      - "traefik.http.routers.paperless-token.service=paperless"
+
+      - "traefik.http.routers.paperless-token.middlewares=paperless-token-auth"
+
+      - "traefik.http.middlewares.paperless-token-auth.forwardauth.address=http://paperless-ngx:8000/api/profile/"
+      - "traefik.http.middlewares.paperless-token-auth.forwardauth.authRequestHeaders=Authorization"
+
       - "traefik.docker.network=${COMPOSE_NETWORK}"
