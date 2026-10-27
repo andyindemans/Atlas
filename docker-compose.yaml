@@ -75,11 +75,6 @@ services:
       file: ./compose/compose-services.yaml
       service: home
 
-  data-migration:
-    extends:
-      file: ./compose/compose-services.yaml
-      service: data-migration
-
 volumes:
   searxng_cache: {}
 
