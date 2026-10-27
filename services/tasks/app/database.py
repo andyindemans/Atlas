@@ -1,21 +1,34 @@
-"""SQLAlchemy engine, session factory and models."""
+"""SQLAlchemy engine, session factory and models.
+
+The data lives in the shared PostgreSQL server, in a database and under a
+login role that both default to ``tasks`` (see compose/compose-core.yaml).
+"""
 from __future__ import annotations
 
 import logging
 import os
+import time
 from datetime import datetime, timezone
-from pathlib import Path
 
-from sqlalchemy import Column, Date, DateTime, ForeignKey, Integer, String, Text, create_engine
+from sqlalchemy import URL, Column, Date, DateTime, ForeignKey, Integer, String, Text, create_engine, inspect
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, declarative_base, relationship, sessionmaker
 
 logger = logging.getLogger(__name__)
 
-DB_PATH = os.environ.get("TASKS_DB_PATH", "./data/tasks.db")
-
-engine = create_engine(
-    f"sqlite:///{DB_PATH}", connect_args={"check_same_thread": False}, future=True
+DB_URL = URL.create(
+    "postgresql+psycopg",
+    username=os.environ.get("TASKS_DB_USER", "tasks"),
+    password=os.environ.get("TASKS_DB_PASSWORD", ""),
+    host=os.environ.get("TASKS_DB_HOST", "postgres"),
+    port=int(os.environ.get("TASKS_DB_PORT", "5432")),
+    database=os.environ.get("TASKS_DB_NAME", "tasks"),
 )
+_CONNECT_WAIT_SECONDS = 60
+
+# pre_ping swaps out a pooled connection that died with a database restart
+# before a request gets it, instead of failing that request.
+engine = create_engine(DB_URL, pool_pre_ping=True, future=True)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, future=True)
 Base = declarative_base()
 
@@ -135,32 +148,51 @@ class StepCheck(Base):
 #
 # ``create_all`` only ever creates tables that are missing; it never alters an
 # existing one. So the models above always describe the *current* schema, and
-# every column added to an existing table after the first release is listed
-# here too, with the DDL SQLite needs to add it. On start-up ``_migrate`` adds
-# whatever a database created by an earlier version lacks. Brand-new tables
-# need no entry. Renames and drops are not covered: do those as add-copy-drop.
+# every column added to an existing table after the move to PostgreSQL is
+# listed here too, with the DDL PostgreSQL needs to add it. On start-up
+# ``_migrate`` adds whatever a database created by an earlier version lacks.
+# Brand-new tables need no entry. Renames and drops are not covered: do those
+# as add-copy-drop.
 _ADDED_COLUMNS: dict[str, dict[str, str]] = {
-    "tasks": {"due_time": "VARCHAR"},
+    # "tasks": {"priority": "INTEGER NOT NULL DEFAULT 0"},
 }
 
 
 def _migrate() -> None:
-    """Add any columns missing from an already-created table (SQLite)."""
+    """Add any columns missing from an already-created table."""
     with engine.begin() as conn:
+        insp = inspect(conn)
         for table, columns in _ADDED_COLUMNS.items():
-            rows = conn.exec_driver_sql(f"PRAGMA table_info({table})").fetchall()
-            if not rows:
+            if not insp.has_table(table):
                 continue  # table was just created by create_all with every column
-            present = {r[1] for r in rows}
+            present = {c["name"] for c in insp.get_columns(table)}
             for name, ddl in columns.items():
                 if name not in present:
                     logger.info("Migrating: ALTER TABLE %s ADD COLUMN %s", table, name)
                     conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
 
 
+def _wait_for_db() -> None:
+    """Block until the database accepts connections.
+
+    Compose starts this service only once PostgreSQL is up, but Docker itself
+    restarts containers in no particular order after a reboot.
+    """
+    deadline = time.monotonic() + _CONNECT_WAIT_SECONDS
+    while True:
+        try:
+            with engine.connect():
+                return
+        except OperationalError as exc:
+            if time.monotonic() >= deadline:
+                raise
+            logger.info("Waiting for the database at %s: %s", DB_URL.host, exc.orig)
+            time.sleep(2)
+
+
 def init_db() -> None:
-    """Create the database directory and all tables, then apply migrations."""
-    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+    """Wait for the database, create all tables, then apply migrations."""
+    _wait_for_db()
     Base.metadata.create_all(bind=engine)
     _migrate()
 

@@ -150,6 +150,9 @@ def fetch_ics(url: str, etag: str | None = None, last_modified: str | None = Non
                             raise IcsError(f"That feed is larger than {MAX_BYTES // (1024 * 1024)} MB.")
                         chunks.append(chunk)
                     text = b"".join(chunks).decode(resp.encoding or "utf-8", errors="replace")
+                    # NUL means nothing in iCalendar, and PostgreSQL refuses to
+                    # store it in text, so a stray one would fail the whole sync.
+                    text = text.replace("\x00", "")
                     return text, resp.headers.get("etag"), resp.headers.get("last-modified")
         raise IcsError("Too many redirects.")
     except httpx.TimeoutException:

@@ -29,7 +29,13 @@ def zone():
         return timezone.utc
 
 
-DB_PATH = os.environ.get("PLANNER_DB_PATH", "./data/planner.db")
+# PostgreSQL. The database and the login role are both named after the
+# service by default (see compose/compose-core.yaml).
+DB_HOST = (os.environ.get("PLANNER_DB_HOST") or "postgres").strip()
+DB_PORT = _int("PLANNER_DB_PORT", 5432, 1, 65535)
+DB_NAME = (os.environ.get("PLANNER_DB_NAME") or "planner").strip()
+DB_USER = (os.environ.get("PLANNER_DB_USER") or "planner").strip()
+DB_PASSWORD = os.environ.get("PLANNER_DB_PASSWORD", "")
 
 CALENDAR_API_URL = _url("CALENDAR_API_URL", "http://calendar:8080")
 TASKS_API_URL = _url("TASKS_API_URL", "http://tasks:8080")

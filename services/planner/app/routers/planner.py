@@ -35,11 +35,16 @@ def _parse_day(raw: str) -> date:
 
 
 def _suggestions(db: Session) -> list[str]:
-    """Meals chosen before, most recent first, one spelling per name."""
-    last = func.max(Meal.day)
+    """Meals chosen before, most recent first, one spelling per name: the
+    one used last."""
+    ranked = db.query(
+        Meal.name,
+        Meal.day,
+        func.row_number().over(partition_by=func.lower(Meal.name), order_by=Meal.day.desc()).label("pick"),
+    ).subquery()
     rows = (
-        db.query(Meal.name, last).group_by(func.lower(Meal.name))
-        .order_by(last.desc()).limit(MAX_SUGGESTIONS).all()
+        db.query(ranked.c.name).filter(ranked.c.pick == 1)
+        .order_by(ranked.c.day.desc()).limit(MAX_SUGGESTIONS).all()
     )
     return [r[0] for r in rows]
 

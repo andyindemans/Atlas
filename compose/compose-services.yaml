@@ -125,14 +125,16 @@ services:
     build:
       context: ../services/calendar
       dockerfile: Dockerfile
-    image: atlas/calendar:0.3.0
+    image: atlas/calendar:0.4.0
     container_name: calendar
     user: "${APP_UID}:${APP_GID}"
-    volumes:
-      - "../${CALENDAR_DATA_DIR:?CALENDAR_DATA_DIR must be set in scripts/.env}:/data"
+    depends_on:
+      postgres-init:
+        condition: service_completed_successfully
     environment:
       - TZ=${SERVER_TIMEZONE}
-      - CALENDAR_DB_PATH=/data/calendar.db
+      - CALENDAR_DB_HOST=postgres
+      - CALENDAR_DB_PASSWORD=${CALENDAR_DB_PASSWORD:?CALENDAR_DB_PASSWORD must be set in .env}
       - CALENDAR_BASE_PATH=/calendar
       - CALENDAR_ICS_REFRESH_MINUTES=${CALENDAR_ICS_REFRESH_MINUTES:-60}
       - CALENDAR_ICS_ALLOW_PRIVATE=${CALENDAR_ICS_ALLOW_PRIVATE:-false}
@@ -168,14 +170,16 @@ services:
     build:
       context: ../services/tasks
       dockerfile: Dockerfile
-    image: atlas/tasks:0.3.0
+    image: atlas/tasks:0.4.0
     container_name: tasks
     user: "${APP_UID}:${APP_GID}"
-    volumes:
-      - "../${TASKS_DATA_DIR:?TASKS_DATA_DIR must be set in scripts/.env}:/data"
+    depends_on:
+      postgres-init:
+        condition: service_completed_successfully
     environment:
       - TZ=${SERVER_TIMEZONE}
-      - TASKS_DB_PATH=/data/tasks.db
+      - TASKS_DB_HOST=postgres
+      - TASKS_DB_PASSWORD=${TASKS_DB_PASSWORD:?TASKS_DB_PASSWORD must be set in .env}
       - TASKS_BASE_PATH=/tasks
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8080/api/health', timeout=5)\" || exit 1"]
@@ -207,14 +211,16 @@ services:
     build:
       context: ../services/overview
       dockerfile: Dockerfile
-    image: atlas/overview:0.1.0
+    image: atlas/overview:0.2.0
     container_name: overview
     user: "${APP_UID}:${APP_GID}"
-    volumes:
-      - "../${OVERVIEW_DATA_DIR:?OVERVIEW_DATA_DIR must be set in scripts/.env}:/data"
+    depends_on:
+      postgres-init:
+        condition: service_completed_successfully
     environment:
       - TZ=${SERVER_TIMEZONE}
-      - OVERVIEW_DB_PATH=/data/overview.db
+      - OVERVIEW_DB_HOST=postgres
+      - OVERVIEW_DB_PASSWORD=${OVERVIEW_DB_PASSWORD:?OVERVIEW_DB_PASSWORD must be set in .env}
       - OVERVIEW_BASE_PATH=/overview
       - CALENDAR_API_URL=${CALENDAR_API_URL-http://calendar:8080}
       - CALENDAR_NAME=${CALENDAR_NAME:-Deadlines}
@@ -256,14 +262,16 @@ services:
     build:
       context: ../services/planner
       dockerfile: Dockerfile
-    image: atlas/planner:0.1.0
+    image: atlas/planner:0.2.0
     container_name: planner
     user: "${APP_UID}:${APP_GID}"
-    volumes:
-      - "../${PLANNER_DATA_DIR:?PLANNER_DATA_DIR must be set in scripts/.env}:/data"
+    depends_on:
+      postgres-init:
+        condition: service_completed_successfully
     environment:
       - TZ=${SERVER_TIMEZONE}
-      - PLANNER_DB_PATH=/data/planner.db
+      - PLANNER_DB_HOST=postgres
+      - PLANNER_DB_PASSWORD=${PLANNER_DB_PASSWORD:?PLANNER_DB_PASSWORD must be set in .env}
       - PLANNER_BASE_PATH=/planner
       - CALENDAR_API_URL=http://calendar:8080
       - TASKS_API_URL=http://tasks:8080
@@ -327,3 +335,29 @@ services:
       - "traefik.http.middlewares.home-redirect.redirectregex.permanent=true"
 
       - "traefik.docker.network=${COMPOSE_NETWORK}"
+
+  # One-off: copies the data the calendar, tasks, overview and planner services
+  # used to keep in SQLite .db files into their PostgreSQL databases.
+  data-migration:
+    build:
+      context: ../services
+      dockerfile: data-migration/Dockerfile
+    image: atlas/data-migration:0.1.0
+    container_name: data-migration
+    profiles: ["migration"]
+    user: "${APP_UID}:${APP_GID}"
+    depends_on:
+      postgres-init:
+        condition: service_completed_successfully
+    volumes:
+      - "../${CALENDAR_DATA_DIR:?CALENDAR_DATA_DIR must be set in scripts/.env}:/legacy/calendar:ro"
+      - "../${TASKS_DATA_DIR:?TASKS_DATA_DIR must be set in scripts/.env}:/legacy/tasks:ro"
+      - "../${OVERVIEW_DATA_DIR:?OVERVIEW_DATA_DIR must be set in scripts/.env}:/legacy/overview:ro"
+      - "../${PLANNER_DATA_DIR:?PLANNER_DATA_DIR must be set in scripts/.env}:/legacy/planner:ro"
+    environment:
+      - TZ=${SERVER_TIMEZONE}
+      - CALENDAR_DB_PASSWORD=${CALENDAR_DB_PASSWORD:?CALENDAR_DB_PASSWORD must be set in .env}
+      - TASKS_DB_PASSWORD=${TASKS_DB_PASSWORD:?TASKS_DB_PASSWORD must be set in .env}
+      - OVERVIEW_DB_PASSWORD=${OVERVIEW_DB_PASSWORD:?OVERVIEW_DB_PASSWORD must be set in .env}
+      - PLANNER_DB_PASSWORD=${PLANNER_DB_PASSWORD:?PLANNER_DB_PASSWORD must be set in .env}
+    restart: "no"

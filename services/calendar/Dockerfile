@@ -1,4 +1,4 @@
-# Atlas Calendar -- FastAPI + SQLite, served by uvicorn.
+# Atlas Calendar -- FastAPI + PostgreSQL, served by uvicorn.
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -12,10 +12,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
 COPY static ./static
-
-# The database lives on a mounted volume; see CALENDAR_DB_PATH in compose.
-ENV CALENDAR_DB_PATH=/data/calendar.db
-VOLUME ["/data"]
 
 EXPOSE 8080
 
