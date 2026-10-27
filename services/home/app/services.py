@@ -67,22 +67,6 @@ SERVICES: tuple[Service, ...] = (
         icon="tasks",
         health_url="http://tasks:8080/api/health",
     ),
-    Service(
-        slug="paperless",
-        name="Paperless",
-        tagline="A tidy shelf of files",
-        url="/paperless/",
-        icon="documents",
-        health_url="http://paperless-ngx:8000/accounts/login/",
-    ),
-    Service(
-        slug="search",
-        name="Search",
-        tagline="Quiet, private web results",
-        url="/search/",
-        icon="search",
-        health_url="http://searxng:8080/healthz",
-    ),
 )
 
 
