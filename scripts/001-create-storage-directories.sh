@@ -18,7 +18,7 @@ set -a
 . "$ENV_FILE"
 set +a
 
-for VAR in PAPERLESS_DATA_DIR PAPERLESS_MEDIA_DIR PAPERLESS_CONSUME_DIR OLLAMA_DATA_DIR ACTUAL_DATA_DIR POSTGRES_DATA_DIR TRAEFIK_DATA_DIR APP_UID APP_GID; do
+for VAR in PAPERLESS_DATA_DIR PAPERLESS_MEDIA_DIR PAPERLESS_CONSUME_DIR OLLAMA_DATA_DIR POSTGRES_DATA_DIR TRAEFIK_DATA_DIR APP_UID APP_GID; do
   if [ -z "${!VAR:-}" ]; then
     echo "Error: $VAR is not set in $ENV_FILE" >&2
     exit 1
@@ -81,7 +81,6 @@ DIRS=(
   "$PAPERLESS_MEDIA_DIR"
   "$PAPERLESS_CONSUME_DIR"
   "$OLLAMA_DATA_DIR"
-  "$ACTUAL_DATA_DIR"
   # Runs as APP_UID (see compose/compose-core.yaml); the image keeps the
   # actual data directory a level down, at 0700, and re-applies that itself.
   "$POSTGRES_DATA_DIR"

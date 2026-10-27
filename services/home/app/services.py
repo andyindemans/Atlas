@@ -76,14 +76,6 @@ SERVICES: tuple[Service, ...] = (
         health_url="http://paperless-ngx:8000/accounts/login/",
     ),
     Service(
-        slug="budgets",
-        name="Budgets",
-        tagline="Where every euro goes",
-        url="/",
-        icon="budgets",
-        health_url="http://actual-budget:5006/health",
-    ),
-    Service(
         slug="search",
         name="Search",
         tagline="Quiet, private web results",
