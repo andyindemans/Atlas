@@ -25,6 +25,16 @@ services:
       file: ./compose/compose-core.yaml
       service: postgres-init
 
+  keycloak:
+    extends:
+      file: ./compose/compose-auth.yaml
+      service: keycloak
+
+  oauth2-proxy:
+    extends:
+      file: ./compose/compose-auth.yaml
+      service: oauth2-proxy
+
   paperless-ngx:
     extends:
       file: ./compose/compose-documents.yaml
@@ -44,11 +54,6 @@ services:
     extends:
       file: ./compose/compose-services.yaml
       service: ollama-init
-
-  actual-budget:
-    extends:
-      file: ./compose/compose-services.yaml
-      service: actual-budget
 
   calendar:
     extends:
@@ -80,6 +85,7 @@ volumes:
 
 x-includes:
   - ./compose/compose-core.yaml
+  - ./compose/compose-auth.yaml
   - ./compose/compose-documents.yaml
   - ./compose/compose-services.yaml
 

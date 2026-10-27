@@ -28,12 +28,7 @@ services:
       - "traefik.http.routers.searxng-path.priority=100"
       - "traefik.http.routers.searxng-path.service=searxng"
 
-      - "traefik.http.routers.searxng-path.middlewares=searxng-redirect,searxng-prefix,searxng-coep"
-
-      # Framed by the home dashboard, which is cross-origin isolated (see the home
-      # service): every framed document has to carry this header or the browser
-      # refuses to load it in the frame.
-      - "traefik.http.middlewares.searxng-coep.headers.customresponseheaders.Cross-Origin-Embedder-Policy=require-corp"
+      - "traefik.http.routers.searxng-path.middlewares=atlas-auth@docker,searxng-redirect,searxng-prefix"
 
       - "traefik.http.middlewares.searxng-prefix.headers.customrequestheaders.X-Script-Name=/search"
 
@@ -83,44 +78,6 @@ services:
         echo "Ollama model provisioning done."
     restart: "no"
 
-  # Actual Budget hardcodes root-absolute asset and API paths (/static, /sync)
-  # and has no base-path setting, so it cannot sit behind a /path prefix. It is
-  # routed at the domain root instead, at the lowest priority: every other
-  # service keeps its prefix (priority 100) and Actual serves whatever is left.
-  actual-budget:
-    image: docker.io/actualbudget/actual-server:26.8.1
-    container_name: actual-budget
-    volumes:
-      - "../${ACTUAL_DATA_DIR:?ACTUAL_DATA_DIR must be set in scripts/.env}:/data"
-    environment:
-      - TZ=${SERVER_TIMEZONE}
-      - ACTUAL_PORT=5006
-      - ACTUAL_LOGIN_METHOD=${ACTUAL_LOGIN_METHOD:-password}
-      - ACTUAL_UPLOAD_FILE_SYNC_SIZE_LIMIT_MB=${ACTUAL_UPLOAD_FILE_SYNC_SIZE_LIMIT_MB:-20}
-    healthcheck:
-      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:5006/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\""]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 30s
-    restart: unless-stopped
-    labels:
-      - "traefik.enable=true"
-      - "traefik.http.services.actual-budget.loadbalancer.server.port=5006"
-
-      - "traefik.http.routers.actual-budget.rule=PathPrefix(`/`)"
-      - "traefik.http.routers.actual-budget.entrypoints=https"
-      - "traefik.http.routers.actual-budget.tls=true"
-      - "traefik.http.routers.actual-budget.priority=1"
-      - "traefik.http.routers.actual-budget.service=actual-budget"
-      - "traefik.http.routers.actual-sw.rule=Path(`/sw.js`)"
-      - "traefik.http.routers.actual-sw.entrypoints=https"
-      - "traefik.http.routers.actual-sw.tls=true"
-      - "traefik.http.routers.actual-sw.priority=200"
-      - "traefik.http.routers.actual-sw.service=home"
-
-      - "traefik.docker.network=${COMPOSE_NETWORK}"
-
   calendar:
     build:
       context: ../services/calendar
@@ -157,8 +114,7 @@ services:
       - "traefik.http.routers.calendar-path.priority=100"
       - "traefik.http.routers.calendar-path.service=calendar"
 
-      - "traefik.http.routers.calendar-path.middlewares=calendar-redirect,calendar-coep"
-      - "traefik.http.middlewares.calendar-coep.headers.customresponseheaders.Cross-Origin-Embedder-Policy=require-corp"
+      - "traefik.http.routers.calendar-path.middlewares=atlas-auth@docker,calendar-redirect"
 
       - "traefik.http.middlewares.calendar-redirect.redirectregex.regex=^(https?://[^/]+)/calendar$$"
       - "traefik.http.middlewares.calendar-redirect.redirectregex.replacement=$${1}/calendar/"
@@ -198,8 +154,7 @@ services:
       - "traefik.http.routers.tasks-path.priority=100"
       - "traefik.http.routers.tasks-path.service=tasks"
 
-      - "traefik.http.routers.tasks-path.middlewares=tasks-redirect,tasks-coep"
-      - "traefik.http.middlewares.tasks-coep.headers.customresponseheaders.Cross-Origin-Embedder-Policy=require-corp"
+      - "traefik.http.routers.tasks-path.middlewares=atlas-auth@docker,tasks-redirect"
 
       - "traefik.http.middlewares.tasks-redirect.redirectregex.regex=^(https?://[^/]+)/tasks$$"
       - "traefik.http.middlewares.tasks-redirect.redirectregex.replacement=$${1}/tasks/"
@@ -249,8 +204,7 @@ services:
       - "traefik.http.routers.overview-path.priority=100"
       - "traefik.http.routers.overview-path.service=overview"
 
-      - "traefik.http.routers.overview-path.middlewares=overview-redirect,overview-coep"
-      - "traefik.http.middlewares.overview-coep.headers.customresponseheaders.Cross-Origin-Embedder-Policy=require-corp"
+      - "traefik.http.routers.overview-path.middlewares=atlas-auth@docker,overview-redirect"
 
       - "traefik.http.middlewares.overview-redirect.redirectregex.regex=^(https?://[^/]+)/overview$$"
       - "traefik.http.middlewares.overview-redirect.redirectregex.replacement=$${1}/overview/"
@@ -292,8 +246,7 @@ services:
       - "traefik.http.routers.planner-path.priority=100"
       - "traefik.http.routers.planner-path.service=planner"
 
-      - "traefik.http.routers.planner-path.middlewares=planner-redirect,planner-coep"
-      - "traefik.http.middlewares.planner-coep.headers.customresponseheaders.Cross-Origin-Embedder-Policy=require-corp"
+      - "traefik.http.routers.planner-path.middlewares=atlas-auth@docker,planner-redirect"
 
       - "traefik.http.middlewares.planner-redirect.redirectregex.regex=^(https?://[^/]+)/planner$$"
       - "traefik.http.middlewares.planner-redirect.redirectregex.replacement=$${1}/planner/"
@@ -305,7 +258,7 @@ services:
     build:
       context: ../services/home
       dockerfile: Dockerfile
-    image: atlas/home:0.6.0
+    image: atlas/home:0.7.0
     container_name: home
     user: "${APP_UID}:${APP_GID}"
     environment:
@@ -328,7 +281,7 @@ services:
       - "traefik.http.routers.home-path.priority=100"
       - "traefik.http.routers.home-path.service=home"
 
-      - "traefik.http.routers.home-path.middlewares=home-redirect"
+      - "traefik.http.routers.home-path.middlewares=atlas-auth@docker,home-redirect"
 
       - "traefik.http.middlewares.home-redirect.redirectregex.regex=^(https?://[^/]+)/home$$"
       - "traefik.http.middlewares.home-redirect.redirectregex.replacement=$${1}/home/"

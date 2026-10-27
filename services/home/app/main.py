@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from .services import SERVICES, get_status
@@ -68,22 +68,6 @@ app = FastAPI(
 app.mount("/static", RevalidatedStaticFiles(directory=STATIC_DIR), name="static")
 
 
-@app.middleware("http")
-async def cross_origin_isolation(request, call_next):
-    """Make the dashboard a cross-origin isolated top-level document.
-
-    Actual Budget needs SharedArrayBuffer, which browsers only expose when the
-    top-level page (this one, when Actual is framed) sends these two headers.
-    Every framed service must then send a matching Cross-Origin-Embedder-Policy
-    too; Actual does so itself, the others get it from a Traefik middleware in
-    compose/compose-services.yaml.
-    """
-    response = await call_next(request)
-    response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
-    response.headers["Cross-Origin-Embedder-Policy"] = "require-corp"
-    return response
-
-
 @app.get("/api/health", tags=["meta"])
 def health():
     return {"status": "ok"}
@@ -97,18 +81,6 @@ def services():
 @app.get("/api/status", tags=["services"])
 async def status(fresh: bool = False):
     return await get_status(fresh=fresh)
-
-
-@app.get("/sw.js", include_in_schema=False)
-def no_service_worker():
-    """Always 404.
-
-    Traefik routes the domain-root ``/sw.js`` here (see the actual-sw router in
-    compose/compose-services.yaml). Actual Budget's service worker would
-    otherwise take over every path on the domain; a 404 stops it from being
-    registered and makes browsers drop an already installed copy.
-    """
-    return PlainTextResponse("Not Found", status_code=404)
 
 
 @app.get("/", include_in_schema=False)
