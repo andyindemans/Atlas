@@ -125,7 +125,7 @@ services:
     build:
       context: ../services/calendar
       dockerfile: Dockerfile
-    image: atlas/calendar:0.4.0
+    image: atlas/calendar:0.5.0
     container_name: calendar
     user: "${APP_UID}:${APP_GID}"
     depends_on:
