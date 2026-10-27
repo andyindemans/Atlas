@@ -1,4 +1,4 @@
-# Atlas Tasks -- FastAPI + SQLite, served by uvicorn.
+# Atlas Tasks -- FastAPI + PostgreSQL, served by uvicorn.
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -12,9 +12,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
 COPY static ./static
-
-ENV TASKS_DB_PATH=/data/tasks.db
-VOLUME ["/data"]
 
 EXPOSE 8080
 

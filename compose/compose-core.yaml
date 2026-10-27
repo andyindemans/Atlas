@@ -97,3 +97,44 @@ services:
       - "/usr/local/etc/redis/redis.conf"
       - "--requirepass"
       - "${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}"
+
+  postgres:
+    image: docker.io/library/postgres:18.6
+    container_name: postgres
+    user: "${APP_UID}:${APP_GID}"
+    volumes:
+      - "../${POSTGRES_DATA_DIR:?POSTGRES_DATA_DIR must be set in scripts/.env}:/var/lib/postgresql"
+    environment:
+      - TZ=${SERVER_TIMEZONE}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d postgres || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  # One-shot sidecar: makes sure every service has its own login role and
+  # database, with the password from .env, then exits. Runs on every `up`; it
+  # only creates what is missing and resets passwords, never drops anything.
+  postgres-init:
+    image: docker.io/library/postgres:18.6
+    container_name: postgres-init
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - "../resources/postgres/provision.sh:/usr/local/bin/provision.sh:ro"
+    environment:
+      - PGHOST=postgres
+      - PGUSER=postgres
+      - PGDATABASE=postgres
+      - PGPASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      - ATLAS_DATABASES=calendar tasks overview planner
+      - CALENDAR_DB_PASSWORD=${CALENDAR_DB_PASSWORD:?CALENDAR_DB_PASSWORD must be set in .env}
+      - TASKS_DB_PASSWORD=${TASKS_DB_PASSWORD:?TASKS_DB_PASSWORD must be set in .env}
+      - OVERVIEW_DB_PASSWORD=${OVERVIEW_DB_PASSWORD:?OVERVIEW_DB_PASSWORD must be set in .env}
+      - PLANNER_DB_PASSWORD=${PLANNER_DB_PASSWORD:?PLANNER_DB_PASSWORD must be set in .env}
+    entrypoint: ["/bin/bash", "/usr/local/bin/provision.sh"]
+    restart: "no"
