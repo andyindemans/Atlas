@@ -48,12 +48,10 @@ services:
 
       - "traefik.http.routers.keycloak.rule=Host(`${KEYCLOAK_HOSTNAME}`) && (PathPrefix(`/realms/atlas/`) || PathPrefix(`/resources/`))"
       - "traefik.http.routers.keycloak.entrypoints=https"
-      - "traefik.http.routers.keycloak.tls=true"
       - "traefik.http.routers.keycloak.service=keycloak"
 
       - "traefik.http.routers.keycloak-admin.rule=Host(`${KEYCLOAK_HOSTNAME}`)"
       - "traefik.http.routers.keycloak-admin.entrypoints=lan"
-      - "traefik.http.routers.keycloak-admin.tls=true"
       - "traefik.http.routers.keycloak-admin.service=keycloak"
 
       - "traefik.docker.network=${COMPOSE_NETWORK}"
@@ -107,7 +105,6 @@ services:
 
       - "traefik.http.routers.oauth2-proxy.rule=PathPrefix(`/oauth2/`)"
       - "traefik.http.routers.oauth2-proxy.entrypoints=https"
-      - "traefik.http.routers.oauth2-proxy.tls=true"
       - "traefik.http.routers.oauth2-proxy.priority=100"
       - "traefik.http.routers.oauth2-proxy.service=oauth2-proxy"
 

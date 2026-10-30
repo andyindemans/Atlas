@@ -24,7 +24,6 @@ services:
 
       - "traefik.http.routers.searxng-path.rule=PathPrefix(`/search`)"
       - "traefik.http.routers.searxng-path.entrypoints=https"
-      - "traefik.http.routers.searxng-path.tls=true"
       - "traefik.http.routers.searxng-path.priority=100"
       - "traefik.http.routers.searxng-path.service=searxng"
 
@@ -110,7 +109,6 @@ services:
 
       - "traefik.http.routers.calendar-path.rule=PathPrefix(`/calendar`)"
       - "traefik.http.routers.calendar-path.entrypoints=https"
-      - "traefik.http.routers.calendar-path.tls=true"
       - "traefik.http.routers.calendar-path.priority=100"
       - "traefik.http.routers.calendar-path.service=calendar"
 
@@ -150,7 +148,6 @@ services:
 
       - "traefik.http.routers.tasks-path.rule=PathPrefix(`/tasks`)"
       - "traefik.http.routers.tasks-path.entrypoints=https"
-      - "traefik.http.routers.tasks-path.tls=true"
       - "traefik.http.routers.tasks-path.priority=100"
       - "traefik.http.routers.tasks-path.service=tasks"
 
@@ -200,7 +197,6 @@ services:
 
       - "traefik.http.routers.overview-path.rule=PathPrefix(`/overview`)"
       - "traefik.http.routers.overview-path.entrypoints=https"
-      - "traefik.http.routers.overview-path.tls=true"
       - "traefik.http.routers.overview-path.priority=100"
       - "traefik.http.routers.overview-path.service=overview"
 
@@ -242,7 +238,6 @@ services:
 
       - "traefik.http.routers.planner-path.rule=PathPrefix(`/planner`)"
       - "traefik.http.routers.planner-path.entrypoints=https"
-      - "traefik.http.routers.planner-path.tls=true"
       - "traefik.http.routers.planner-path.priority=100"
       - "traefik.http.routers.planner-path.service=planner"
 
@@ -277,7 +272,6 @@ services:
 
       - "traefik.http.routers.home-path.rule=PathPrefix(`/home`)"
       - "traefik.http.routers.home-path.entrypoints=https"
-      - "traefik.http.routers.home-path.tls=true"
       - "traefik.http.routers.home-path.priority=100"
       - "traefik.http.routers.home-path.service=home"
 

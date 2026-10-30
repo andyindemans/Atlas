@@ -114,3 +114,5 @@ The post-consume enrichment (`resources/llm/enrich.py`) is not affected: it call
 ## Adding a service
 
 Put `atlas-auth@docker` first in the service's Traefik router middlewares (see the existing services in `compose/compose-services.yaml`). A router without it is reachable by anyone. The only exception is `paperless-token`, which Paperless's token check guards instead (see above).
+
+Do not give the router any `tls` labels. The `https` entrypoint already enables TLS with the Let's Encrypt certificate for every router on it, and Traefik skips those defaults for a router with TLS settings of its own: such a router gets Traefik's self-signed certificate.
