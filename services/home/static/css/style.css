@@ -222,14 +222,42 @@ html.is-fullscreen .viewport { margin: 0; border: 0; border-radius: 0; }
   .service-tagline { display: none; }
   .service-item { padding: 12px 10px; }
 }
+/* Phones: the services become a tab bar along the bottom, within thumb reach,
+   and the framed service gets the rest of the screen edge to edge. */
 @media (max-width: 600px) {
   .shell { flex-direction: column; }
-  .sidebar { flex: 0 0 auto; width: 100%; padding: 12px 12px 0; }
-  .viewport { margin: 0 var(--viewport-gap) var(--viewport-gap); }
-  .brand { margin-bottom: 12px; }
-  .section-label { display: none; }
-  .services { flex-direction: row; overflow-x: auto; overflow-y: hidden; gap: 4px; padding-bottom: 10px; }
-  .service-item { flex: 0 0 auto; width: auto; padding: 8px 12px; }
-  .service-item.active::before { display: none; }
-  .sidebar-footer { display: none; }
+  .sidebar {
+    order: 1; flex: 0 0 auto; width: 100%;
+    padding: 0 0 env(safe-area-inset-bottom);
+    border-top: 1px solid var(--border-strong);
+  }
+  .brand, .section-label, .sidebar-footer { display: none; }
+  .services {
+    flex-direction: row; gap: 0; margin: 0; padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+    overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+  }
+  .services::-webkit-scrollbar { display: none; }
+  .service-item {
+    flex: 1 0 76px; width: auto; min-height: 58px;
+    flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    padding: 7px 4px 6px; border: 0; border-radius: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .service-item:hover, .service-item.active { background: transparent; box-shadow: none; }
+  .service-item.active::before { left: 28%; right: 28%; top: 0; bottom: auto; width: auto; height: 3px; border-radius: 0 0 3px 3px; }
+  .service-icon { width: 30px; height: 24px; margin-top: 0; border-radius: 8px; }
+  .service-icon svg { width: 14px; height: 14px; }
+  .service-text { align-items: center; gap: 0; }
+  .service-name { font-size: 11px; gap: 4px; }
+  .service-name .status-dot { width: 5px; height: 5px; }
+  .service-item.active .service-name { color: var(--accent); }
+  .viewport { margin: 0; border: 0; border-radius: 0; }
+}
+
+/* Phones held sideways: the sidebar stays, without what does not fit. */
+@media (max-height: 500px) and (min-width: 601px) {
+  .sidebar { padding-top: 12px; }
+  .brand { margin-bottom: 14px; }
+  .section-label, .sidebar-footer, .service-tagline { display: none; }
+  .service-item { padding: 10px 12px; }
 }

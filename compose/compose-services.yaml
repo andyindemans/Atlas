@@ -81,7 +81,7 @@ services:
     build:
       context: ../services/calendar
       dockerfile: Dockerfile
-    image: atlas/calendar:0.5.0
+    image: atlas/calendar:0.6.0
     container_name: calendar
     user: "${APP_UID}:${APP_GID}"
     depends_on:
@@ -124,7 +124,7 @@ services:
     build:
       context: ../services/tasks
       dockerfile: Dockerfile
-    image: atlas/tasks:0.4.0
+    image: atlas/tasks:0.5.0
     container_name: tasks
     user: "${APP_UID}:${APP_GID}"
     depends_on:
@@ -212,7 +212,7 @@ services:
     build:
       context: ../services/planner
       dockerfile: Dockerfile
-    image: atlas/planner:0.2.0
+    image: atlas/planner:0.3.0
     container_name: planner
     user: "${APP_UID}:${APP_GID}"
     depends_on:
@@ -253,7 +253,7 @@ services:
     build:
       context: ../services/home
       dockerfile: Dockerfile
-    image: atlas/home:0.7.0
+    image: atlas/home:0.8.0
     container_name: home
     user: "${APP_UID}:${APP_GID}"
     environment:

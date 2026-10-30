@@ -44,7 +44,7 @@ body {
 }
 html { scrollbar-color: var(--accent) var(--panel); scrollbar-width: thin; }
 
-button { font-family: inherit; }
+button { font-family: inherit; touch-action: manipulation; }
 input, select, textarea { font-family: inherit; color: var(--fg); }
 
 /* ── Window (the Atlas tool-modal card, rendered full page here) ── */
@@ -237,7 +237,9 @@ button.cal-event-more:hover { opacity: 1 !important; background: color-mix(in sr
 
 /* ── Week view ── */
 .cal-wk-wrap { display: flex; flex-direction: row; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; overflow: auto; position: relative; }
-.cal-wk-rail { flex: 0 0 56px; border-right: 1px solid var(--border); display: flex; flex-direction: column; background: color-mix(in srgb, var(--fg) 2%, var(--bg)); position: sticky; left: 0; z-index: 5; }
+/* As tall as all 24 hours, not just the scroller, so its background and the
+   sticky zoom corner stay put however far the grid scrolls. */
+.cal-wk-rail { flex: 0 0 56px; align-self: flex-start; border-right: 1px solid var(--border); display: flex; flex-direction: column; background: color-mix(in srgb, var(--fg) 2%, var(--bg)); position: sticky; left: 0; z-index: 5; }
 .cal-wk-rail-spacer { height: 56px; border-bottom: 1px solid var(--border); flex-shrink: 0; position: sticky; top: 0; background: color-mix(in srgb, var(--fg) 2%, var(--bg)); z-index: 6; display: flex; align-items: center; justify-content: center; gap: 2px; padding: 0 4px; }
 .cal-wk-zoom { width: 22px; height: 22px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); border-radius: 5px; font-size: 14px; font-weight: 600; line-height: 1; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; opacity: 0.55; transition: opacity 0.15s, background 0.15s, border-color 0.15s; }
 .cal-wk-zoom:hover { opacity: 1; background: color-mix(in srgb, var(--fg) 8%, var(--bg)); border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
@@ -485,7 +487,7 @@ button.cal-btn.cal-btn-danger:hover { background: var(--accent); color: var(--bg
 /* ── Responsive ── */
 @media (max-width: 768px) {
   body { padding: 0; }
-  .cal-window { width: 100%; height: 100%; border-radius: 0; border: none; }
+  #calendar-window { width: 100%; height: 100%; border-radius: 0; border: none; }
   .cal-main { flex-direction: column; gap: 10px; }
   .cal-main > .cal-grid, .cal-main > .cal-wk-wrap { min-height: 0; }
   .cal-day-detail { flex: 0 0 auto; width: auto; max-height: 40%; }
@@ -493,22 +495,101 @@ button.cal-btn.cal-btn-danger:hover { background: var(--accent); color: var(--bg
   .cal-wk-block-name { white-space: normal; line-height: 1.15; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
 }
 @media (max-width: 600px) {
-  .cal-day { min-height: 58px; }
-  .cal-multiday { font-size: 8.5px; padding: 0 4px; }
-  .cal-event-row { min-height: 16px; padding: 2px 3px; gap: 3px; }
-  .cal-event-row-name, .cal-event-row-time { font-size: 9.5px; }
-  .cal-header { border-radius: 10px; padding: 7px 8px; }
+  .cal-header { border-radius: 10px; padding: 8px; }
+  /* Three rows, nothing hidden off to the side: date and stepping, the views,
+     then the tools with "New" at the end. */
   .cal-toolbar-nav { flex: 1 1 100%; }
-  .cal-toolbar-right { margin-left: 0; width: 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .cal-toolbar-right::-webkit-scrollbar { display: none; }
-  .cal-title { font-size: 14px; }
-  .cal-view-btn { padding: 0 8px; font-size: 10px; }
+  .cal-toolbar-nav .cal-today-btn { margin-left: auto; }
+  .cal-toolbar-right { margin-left: 0; width: 100%; }
+  .cal-toolbar-right .cal-view-toggle { flex: 1 1 100%; }
+  .cal-toolbar-right .cal-view-btn { flex: 1; }
+  .cal-toolbar-right .cal-add-btn { margin-left: auto; }
+  .cal-title { font-size: 15px; }
+  .cal-filter-toggle { white-space: nowrap; }
+
+  /* Finger-sized controls */
+  button.cal-nav, .cal-filter-toggle, button.cal-add-btn.cal-add-btn-text, .cal-title { height: 36px; }
+  .cal-title { line-height: 36px; }
+  button.cal-icon-btn { width: 36px; }
+  button.cal-nav.cal-step-btn { width: 40px; }
+  button.cal-today-btn, .cal-filter-toggle, .cal-add-label { font-size: 12px; }
+  button.cal-view-btn { height: 30px; padding: 0 8px; font-size: 12px; }
+  .cal-filter-item { font-size: 12px; padding: 5px 11px; }
+  button.cal-btn { height: 38px; font-size: 13px; }
+  .dropdown-item-compact { padding: 11px 14px; font-size: 14px; }
+
+  /* Month: a dot per event in the cells; the day's events are listed below. */
+  .cal-day { min-height: 50px; padding: 3px 2px; text-align: center; }
+  .cal-day-num { font-size: 12px; margin-bottom: 3px; }
+  .cal-day.cal-today .cal-day-num { display: table; margin: 0 auto 3px; }
+  .cal-event-row { display: inline-flex; min-height: 0; margin: 0 1px; padding: 0; background: none; box-shadow: none; }
+  .cal-event-row-time, .cal-event-row-name, .cal-more-word { display: none; }
+  .cal-event-row-dot { width: 7px; height: 7px; }
+  .cal-event-more-count { display: inline; padding-left: 1px; font-size: 10px; font-weight: 700; }
+  .cal-multiday { font-size: 8.5px; padding: 0 4px; }
+
+  /* Day panel and agenda */
+  .cal-day-detail { padding: 10px 8px; }
+  .cal-detail-header { font-size: 14px; padding-right: 0; margin-bottom: 8px; }
+  .cal-search-input { height: 38px; }
+  .cal-event-item, .cal-agenda-event { padding: 10px; }
+  .cal-event-name { font-size: 15px; }
+  .cal-event-time, .cal-event-loc { font-size: 12.5px; }
+  .cal-agenda-date { font-size: 13px; }
+  button.cal-event-more { width: 34px; height: 34px; margin: -6px -4px -6px 0; }
+  button.cal-add-btn.cal-add-btn-text.cal-add-btn-sm, button.cal-add-btn.cal-add-btn-text.cal-add-btn-sm:hover { height: 32px; padding: 0 10px 0 7px; gap: 3px; }
+  button.cal-add-btn.cal-add-btn-text.cal-add-btn-sm .cal-add-label { max-width: none; margin-left: 3px; opacity: 0.85; font-size: 12px; }
+
+  /* Week: narrower rail, smaller blocks so more of a title fits */
+  .cal-wk-rail { flex-basis: 46px; }
+  .cal-wk-rail-cell { font-size: 10px; padding: 4px 5px 0; }
+  .cal-wk-zoom { width: 20px; height: 26px; }
+  .cal-wk-block { padding: 3px 4px; border-left-width: 3px; }
+  .cal-wk-block-name { font-size: 11px; }
+
+  /* Year: readable numbers, bigger targets */
   .cal-year { grid-template-columns: repeat(3, 1fr); gap: 6px; }
-  .cal-year-cell { font-size: 7px; }
-  .cal-hero-time { font-size: 44px; padding: 6px 16px 14px; }
+  .cal-year-month-title { font-size: 13px; }
+  .cal-year-wd { font-size: 9px; }
+  .cal-year-cell { font-size: 10px; min-height: 22px; line-height: 18px; }
+
+  /* Event form */
+  .cal-hero-time { font-size: 44px; padding: 6px 16px 10px; margin-bottom: 4px; }
   .cal-form-bespoke { margin: 8px 0; padding: 16px 14px 12px; width: 100%; }
   .cal-form-row { flex-wrap: wrap; }
+  .cal-form-row > .cal-input { flex: 1 1 0; min-width: 0; width: auto; }
+  .cal-allday-ctrl { flex: 1 1 100%; flex-direction: row; gap: 8px; }
+  .cal-allday-label { font-size: 12px; }
+  .note-color-picker { gap: 8px; }
+  .note-color-dot { width: 26px; height: 26px; }
+
+  /* 16px keeps iOS from zooming in on a focused field */
+  .cal-input, .cal-search-input, .cal-s-name { font-size: 16px; }
+  .cal-overlay { padding: 10px; }
+  .cal-settings-window { max-height: calc(100dvh - 20px); }
+  .cal-s-del, .cal-s-refresh { padding: 6px; }
+  .cal-toast { bottom: calc(16px + env(safe-area-inset-bottom)); font-size: 13px; }
 }
 @media (max-width: 520px) {
   .cal-year { grid-template-columns: repeat(2, 1fr); }
+}
+
+/* Phones (also held sideways): the page itself scrolls, so the header moves
+   out of the way and no list scrolls inside a strip. The week view keeps its
+   own scroller, which the sticky day heads and hour rail need. */
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+  html:not(:has(.cal-wk-wrap)), html:not(:has(.cal-wk-wrap)) body { height: auto; overflow: visible; }
+  html:not(:has(.cal-wk-wrap)) body { display: block; min-height: 100dvh; padding: 0; }
+  /* No zoom-in: on a page this tall it would visibly shift what is on screen */
+  #calendar-window { animation: none; }
+  html:not(:has(.cal-wk-wrap)) #calendar-window { height: auto; min-height: 100dvh; border-radius: 0; border: none; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+  html:not(:has(.cal-wk-wrap)) .cal-window-body { overflow: visible; }
+  .cal-main > .cal-grid { flex: none; overflow: hidden; }
+  .cal-main:has(> .cal-grid) > .cal-day-detail { max-height: none; overflow: visible; }
+  #cal-body > .cal-agenda, #cal-body > .cal-year { flex: none; overflow: visible; }
+}
+
+/* Touch screens: no hover to reveal the row menus */
+@media (hover: none) {
+  button.cal-event-more { opacity: 0.6; }
 }

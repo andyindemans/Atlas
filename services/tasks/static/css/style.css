@@ -44,7 +44,7 @@ body {
 }
 html { scrollbar-color: var(--accent) var(--panel); scrollbar-width: thin; }
 
-button { font-family: inherit; }
+button { font-family: inherit; touch-action: manipulation; }
 input, select, textarea { font-family: inherit; color: var(--fg); }
 [hidden] { display: none !important; }
 
@@ -390,16 +390,66 @@ button.tk-btn.tk-restore:hover { opacity: 1; }
   #tasks-window { border-radius: 0; border: none; }
 }
 @media (max-width: 600px) {
-  .tk-header { border-radius: 10px; padding: 7px 8px; }
+  .tk-header { border-radius: 10px; padding: 8px; }
   .tk-toolbar-nav { flex: 1 1 100%; }
   .tk-toolbar-right { margin-left: 0; width: 100%; }
   .tk-toolbar-right .tk-view-toggle { flex: 1 1 100%; }
   .tk-toolbar-right .tk-view-btn { flex: 1; }
   .tk-toolbar-right .tk-now-btn { flex: 1; justify-content: center; }
-  .tk-title { font-size: 14px; }
-  .tk-view-btn { padding: 0 8px; font-size: 10px; }
-  .tk-item { flex-wrap: wrap; }
-  .tk-item-info { flex-basis: calc(100% - 40px); }
-  .tk-item:not(.tk-item-compact) .tk-due { margin-left: 32px; }
-  .tk-now-title { font-size: 24px; }
+  .tk-title { font-size: 15px; }
+
+  /* Finger-sized controls */
+  button.tk-nav, button.tk-add-btn, button.tk-now-btn, .tk-me, .tk-title { height: 36px; }
+  .tk-title { line-height: 36px; }
+  button.tk-icon-btn { width: 36px; }
+  button.tk-now-btn, .tk-add-label, .tk-me { font-size: 13px; }
+  button.tk-view-btn { height: 30px; padding: 0 8px; font-size: 12px; }
+  button.tk-filter-item { font-size: 12px; padding: 5px 11px; }
+  button.tk-btn { height: 38px; font-size: 13px; }
+  button.tk-btn.tk-restore { height: 32px; font-size: 12px; }
+  .dropdown-item-compact { padding: 11px 14px; font-size: 14px; }
+
+  /* Rows: name across the top, due date and who underneath */
+  .tk-item { flex-wrap: wrap; padding: 10px; }
+  .tk-item-info { flex-basis: calc(100% - 46px); }
+  .tk-item:not(.tk-item-compact) .tk-due { margin-left: 36px; }
+  .tk-item-name { font-size: 15px; }
+  .tk-item-compact .tk-item-name { font-size: 14px; }
+  .tk-item-meta { font-size: 12px; }
+  .tk-due, .tk-who { font-size: 11.5px; padding: 3px 9px; }
+  button.tk-check, .tk-check-static { width: 26px; height: 26px; }
+  .tk-item-compact button.tk-check { width: 24px; height: 24px; }
+  button.tk-item-more { width: 34px; height: 34px; margin: -6px -4px -6px 0; }
+  .tk-section-title { font-size: 13px; }
+  .tk-routine-name, .tk-col-name { font-size: 16px; }
+  button.tk-step { font-size: 15px; padding: 10px 8px; }
+  .tk-step-box { width: 22px; height: 22px; }
+  .tk-col-routine { padding: 10px 8px; }
+  .tk-col-routine .tk-item-name { font-size: 14px; }
+
+  /* 16px keeps iOS from zooming in on a focused field */
+  .tk-input, .tk-s-name, select.tk-me-select { font-size: 16px; }
+  .tk-form-row > .tk-input-date { flex: 1 1 140px; }
+  .tk-form-row > .tk-input-time { flex: 1 1 110px; }
+  .tk-step-grip button { font-size: 11px; padding: 5px 8px; }
+  .tk-s-del { padding: 6px; }
+  .tk-overlay { padding: 10px; }
+  .tk-panel-window { max-height: calc(100dvh - 20px); }
+  .tk-now-title { font-size: 26px; }
+  .tk-toast { bottom: calc(16px + env(safe-area-inset-bottom)); font-size: 13px; }
+}
+
+/* Phones (also held sideways): the page itself scrolls, so the header moves
+   out of the way instead of shrinking the list to a strip. */
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+  html, body { height: auto; overflow: visible; }
+  body { display: block; min-height: 100dvh; padding: 0; }
+  /* No zoom-in: on a page this tall it would visibly shift what is on screen */
+  #tasks-window { height: auto; min-height: 100dvh; border-radius: 0; border: none; padding-bottom: calc(10px + env(safe-area-inset-bottom)); animation: none; }
+  .tk-window-body, .tk-main { overflow: visible; }
+}
+
+/* Touch screens: no hover to reveal controls, no keyboard for shortcuts */
+@media (hover: none) {
+  .tk-now-hint { display: none; }
 }

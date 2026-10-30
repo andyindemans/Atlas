@@ -389,7 +389,8 @@ async function _renderMonth() {
       h += `<div class="${cls}" data-date="${d}" title="Click to select · double-click for a new event"><span class="cal-day-num">${cd.getDate()}</span>`;
       const singles = _eventsForDay(d).filter(e => !multiUids.has(e.uid));
       if (singles.length) {
-        const maxInline = window.innerWidth <= 768 ? 2 : 3;
+        // Phones show a dot per event, so more of them fit than text rows.
+        const maxInline = window.innerWidth <= 600 ? 4 : window.innerWidth <= 768 ? 2 : 3;
         for (const ev of singles.slice(0, maxInline)) {
           const t = ev.all_day ? '' : fmtTime(ev.dtstart);
           h += `<div class="cal-event-row" data-uid="${esc(ev.uid)}" title="${esc(ev.summary)}">
@@ -398,7 +399,7 @@ async function _renderMonth() {
             <span class="cal-event-row-name">${esc(ev.summary)}</span>
           </div>`;
         }
-        if (singles.length > maxInline) h += `<div class="cal-event-more-count">+${singles.length - maxInline} more</div>`;
+        if (singles.length > maxInline) h += `<div class="cal-event-more-count">+${singles.length - maxInline}<span class="cal-more-word"> more</span></div>`;
       }
       h += '</div>';
     }
@@ -481,6 +482,7 @@ async function _renderWeek() {
   const tk = _renderToken;
   const prevWrap = body.querySelector('.cal-wk-wrap');
   if (prevWrap && _wkScrollY == null) _wkScrollY = prevWrap.scrollTop;
+  const prevScrollX = prevWrap ? prevWrap.scrollLeft : null;
   const [rs, re] = _weekRange(_currentDate);
   await _fetchEvents(rs, re);
   if (_isStale(tk)) return;
@@ -551,6 +553,13 @@ async function _renderWeek() {
     else if (!_wkScrolledOnce) wrap.scrollTop = (WK_DEFAULT_SCROLL_HOUR - WEEK_HOUR_START) * WEEK_HOUR_PX;
     _wkScrolledOnce = true;
     _wkScrollY = null;
+    // A narrow screen scrolls the days sideways: stay put on a re-render, and
+    // on opening the week start at the selected day (or today).
+    if (prevScrollX != null) wrap.scrollLeft = prevScrollX;
+    else if (wrap.scrollWidth > wrap.clientWidth) {
+      const col = wrap.querySelector('.cal-wk-selected') || wrap.querySelector('.cal-wk-today');
+      if (col) wrap.scrollLeft = col.offsetLeft;
+    }
   }
   _wireAll(body);
 

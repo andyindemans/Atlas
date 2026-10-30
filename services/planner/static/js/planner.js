@@ -287,20 +287,17 @@ function _allDayEventHTML(ev) {
   return `<div class="pl-ad-ev" style="${c ? `--c:${c};--ink:${readableTextColor(c)}` : ''}" title="${esc(_evTooltip(ev))}">${esc(ev.summary)}</div>`;
 }
 
-function _taskChipHTML(it) {
-  return `<div class="pl-tk ${_taskClasses(it)}" style="${_taskStyle(it)}" title="${esc(_taskTooltip(it))}">
-      ${_checkHTML(it)}<span class="pl-tk-text"><span class="pl-tk-name">${esc(it.title)}</span></span>
+// A task with its tick circle; `pos` places it in the hour grid.
+function _taskChipHTML(it, pos = '') {
+  const time = it.time ? `<span class="pl-tk-time">${esc(it.time)}</span> ` : '';
+  return `<div class="pl-tk ${_taskClasses(it)}" style="${pos}${_taskStyle(it)}" title="${esc(_taskTooltip(it))}">
+      ${_checkHTML(it)}<span class="pl-tk-text">${time}<span class="pl-tk-name">${esc(it.title)}</span></span>
     </div>`;
 }
 
 function _blockHTML(p, nowMs) {
   const pos = `top:${p.top}px;min-height:${p.height}px;--lvl:${p.lvl};`;
-  if (p.kind === 'tk') {
-    const it = p.it;
-    return `<div class="pl-tk ${_taskClasses(it)}" style="${pos}${_taskStyle(it)}" title="${esc(_taskTooltip(it))}">
-        ${_checkHTML(it)}<span class="pl-tk-text"><span class="pl-tk-time">${esc(it.time)}</span> <span class="pl-tk-name">${esc(it.title)}</span></span>
-      </div>`;
-  }
+  if (p.kind === 'tk') return _taskChipHTML(p.it, pos);
   const ev = p.ev;
   const c = _color(ev.color);
   const past = new Date(ev.end).getTime() <= nowMs;
@@ -328,12 +325,17 @@ function _nowTop() {
   return (n.getHours() * 60 + n.getMinutes()) * (_hourPx / 60);
 }
 
+// "1/3": the day's tasks done, of those due that day.
+function _dayStatHTML(day) {
+  const counted = _data.items.filter(it => it.date === day && it.status !== 'expected');
+  const done = counted.filter(it => it.status === 'done').length;
+  return counted.length ? `<span class="pl-day-stat${done === counted.length ? ' is-done' : ''}" title="${done} of ${counted.length} task${counted.length === 1 ? '' : 's'} done">${done}/${counted.length}</span>` : '';
+}
+
 function _dayHTML(day, slot, nowMs) {
   const d = _data;
   const date = dateOf(day);
   const isToday = day === d.today;
-  const counted = d.items.filter(it => it.date === day && it.status !== 'expected');
-  const done = counted.filter(it => it.status === 'done').length;
   const withMonth = date.getDate() === 1 || day === d.days[0];
   const cls = ['pl-day', isToday && 'is-today', day < d.today && 'is-past', (date.getDay() % 6 === 0) && 'is-weekend'].filter(Boolean).join(' ');
 
@@ -346,7 +348,7 @@ function _dayHTML(day, slot, nowMs) {
             <span class="pl-day-dt"><span>${date.getDate()}</span>${withMonth ? `<small>${MON_SHORT[date.getMonth()]}</small>` : ''}</span>
           </div>
           <div class="pl-day-stats">
-            ${counted.length ? `<span class="pl-day-stat${done === counted.length ? ' is-done' : ''}" title="${done} of ${counted.length} task${counted.length === 1 ? '' : 's'} done">${done}/${counted.length}</span>` : ''}
+            ${_dayStatHTML(day)}
           </div>
         </div>
         <div class="pl-day-allday">
@@ -387,6 +389,60 @@ function _weekHTML() {
         </div>
       </div>
     </section>`;
+}
+
+// ── Day list (phones) ──
+// Seven hour columns do not fit a phone, so there the week is one column of
+// days: all-day things first, then the rest in time order, the meal last.
+
+const _compact = window.matchMedia('(max-width: 600px), (max-height: 500px) and (pointer: coarse)');
+
+function _listEventHTML(ev, nowMs) {
+  const c = _color(ev.color);
+  const past = new Date(ev.end).getTime() <= nowMs;
+  const when = [_evTime(ev), ev.location].filter(Boolean).join(' · ');
+  return `<div class="pl-ev${past ? ' is-past' : ''}" data-end="${esc(ev.end)}" style="${c ? `--c:${c};` : ''}" title="${esc(_evTooltip(ev))}">
+      <div class="pl-ev-name">${esc(ev.summary)}</div><div class="pl-ev-time">${esc(when)}</div>
+    </div>`;
+}
+
+function _listDayHTML(day, slot, nowMs) {
+  const d = _data;
+  const date = dateOf(day);
+  const isToday = day === d.today;
+  const cls = ['pl-ld', isToday && 'is-today', day < d.today && 'is-past'].filter(Boolean).join(' ');
+  const label = _dayLabel(day);
+  const weekday = WEEKDAYS_LONG.includes(label) ? '' : `${WEEKDAYS_SHORT[date.getDay()]} `; // "Today" still says which day
+  const entries = [...slot.allday, ...[...slot.timed].sort((a, b) => a.from - b.from)];
+  const entryHTML = (x) => {
+    if (x.kind === 'tk') return _taskChipHTML(x.it);
+    return x.ev.all_day ? _allDayEventHTML(x.ev) : _listEventHTML(x.ev, nowMs);
+  };
+  return `
+    <section class="${cls}" data-day="${day}" aria-label="${esc(`${WEEKDAYS_LONG[date.getDay()]} ${date.getDate()} ${MON_SHORT[date.getMonth()]}`)}">
+      <header class="pl-ld-head">
+        <span class="pl-ld-dn">${esc(label)}</span>
+        <span class="pl-ld-dt">${weekday}${date.getDate()} ${MON_SHORT[date.getMonth()]}</span>
+        ${_dayStatHTML(day)}
+      </header>
+      <div class="pl-ld-entries">
+        ${entries.length ? entries.map(entryHTML).join('') : '<div class="pl-ld-empty">Nothing planned</div>'}
+      </div>
+      ${_mealHTML(day)}
+    </section>`;
+}
+
+function _listHTML() {
+  const nowMs = Date.now();
+  const days = _byDay();
+  return `<div class="pl-list" aria-label="Week">${_data.days.map(day => _listDayHTML(day, days[day], nowMs)).join('')}</div>`;
+}
+
+// First view on a phone: today at the top, when it is in the week shown.
+function _positionList() {
+  _positioned = true;
+  const today = document.querySelector('.pl-ld.is-today');
+  if (today && today.previousElementSibling) window.scrollTo(0, today.getBoundingClientRect().top + window.scrollY - 8);
 }
 
 // ── Week tasks (below the board) ──
@@ -512,6 +568,7 @@ function _render() {
       </div>`;
     return;
   }
+  const compact = _compact.matches;
   const oldScroll = root.querySelector('.pl-wk-scroll');
   const oldMain = root.querySelector('.pl-main');
   const keep = oldScroll && { top: oldScroll.scrollTop, left: oldScroll.scrollLeft, main: oldMain.scrollTop };
@@ -519,11 +576,16 @@ function _render() {
   root.innerHTML = `
     ${_headerHTML()}
     <div class="pl-main">
-      ${_weekHTML()}
+      ${compact ? _listHTML() : _weekHTML()}
       ${_tasksCardHTML()}
     </div>
     ${_datalistHTML()}`;
 
+  // The list scrolls with the page, which keeps its place by itself.
+  if (compact) {
+    if (!_positioned) _positionList();
+    return;
+  }
   _fitAllDay();
   const scroller = root.querySelector('.pl-wk-scroll');
   if (keep) {
@@ -755,6 +817,12 @@ async function init() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !_editingMeal) _reload(); });
   let resizeFrame = 0;
   window.addEventListener('resize', () => { cancelAnimationFrame(resizeFrame); resizeFrame = requestAnimationFrame(_fitAllDay); });
+  // Turning a phone (or resizing) can switch between the board and the list.
+  _compact.addEventListener('change', () => {
+    _positioned = false;
+    if (_editingMeal) _renderDeferred = true;
+    else if (_data) _render();
+  });
   setInterval(_tick, CLOCK_MS);
 
   _start = _weekStartOf(_todayLocal());
