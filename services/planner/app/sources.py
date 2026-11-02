@@ -3,7 +3,8 @@
 Nothing here is stored: every request reads both services live (only the
 meals live in the planner's own database). Each source reports its own
 reachability, so the page can flag a missing calendar while the tasks still
-show, and the other way round.
+show, and the other way round. What the page changes (adding an event or a
+task, ticking one off) is forwarded to the service that owns it.
 
 Times reach the page already cut into per-day segments of local wall-clock
 minutes, so the browser never does time-zone arithmetic of its own.
@@ -137,15 +138,32 @@ async def _fetch_tasks(client: httpx.AsyncClient, start: date, end: date) -> dic
     }
 
 
-async def tasks_call(method: str, path: str, payload: dict | None = None) -> dict:
-    """Forward a write (tick off, undo) to the tasks service."""
-    if not config.TASKS_API_URL:
-        raise SourceError(503, "The tasks service is not configured.")
+async def _fetch_calendars(client: httpx.AsyncClient) -> list[dict]:
+    """The calendars a new event can go in: the local ones, not the read-only
+    subscriptions. Empty when the calendar is down; the events report that."""
+    if not config.CALENDAR_API_URL:
+        return []
+    try:
+        data = await _get_json(client, f"{config.CALENDAR_API_URL}/api/calendar/calendars")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("calendar list fetch failed: %s", exc)
+        return []
+    return [
+        {"href": c["href"], "name": c.get("name") or "", "color": c.get("color") or ""}
+        for c in data.get("calendars") or []
+        if isinstance(c, dict) and c.get("href") and not c.get("read_only")
+    ]
+
+
+async def _forward(base: str, name: str, method: str, path: str, payload: dict | None) -> dict:
+    """Forward a write to another service; its own error message reaches the page."""
+    if not base:
+        raise SourceError(503, f"The {name} service is not configured.")
     try:
         async with httpx.AsyncClient(timeout=config.SOURCE_TIMEOUT) as client:
-            r = await client.request(method, f"{config.TASKS_API_URL}{path}", json=payload)
+            r = await client.request(method, f"{base}{path}", json=payload)
     except httpx.HTTPError as exc:
-        raise SourceError(502, f"The tasks service {_error_text(exc)}.") from exc
+        raise SourceError(502, f"The {name} service {_error_text(exc)}.") from exc
     try:
         data = r.json()
     except ValueError:
@@ -153,9 +171,19 @@ async def tasks_call(method: str, path: str, payload: dict | None = None) -> dic
     if r.status_code >= 400:
         detail = data.get("detail") if isinstance(data, dict) else None
         if not isinstance(detail, str) or not detail:
-            detail = f"The tasks service answered HTTP {r.status_code}."
+            detail = f"The {name} service answered HTTP {r.status_code}."
         raise SourceError(r.status_code, detail)
     return data if isinstance(data, dict) else {}
+
+
+async def tasks_call(method: str, path: str, payload: dict | None = None) -> dict:
+    """Forward a write (add, tick off, undo) to the tasks service."""
+    return await _forward(config.TASKS_API_URL, "tasks", method, path, payload)
+
+
+async def calendar_call(method: str, path: str, payload: dict | None = None) -> dict:
+    """Forward a write (add an event) to the calendar service."""
+    return await _forward(config.CALENDAR_API_URL, "calendar", method, path, payload)
 
 
 # ── normalising ──────────────────────────────────────────────────────────────
@@ -312,7 +340,9 @@ async def fetch_week(start: date) -> dict:
     end = start + timedelta(days=7)
     days = [start + timedelta(days=i) for i in range(7)]
     async with httpx.AsyncClient(timeout=config.SOURCE_TIMEOUT, follow_redirects=True) as client:
-        cal, tasks = await asyncio.gather(_fetch_events(client, start, end), _fetch_tasks(client, start, end))
+        cal, calendars, tasks = await asyncio.gather(
+            _fetch_events(client, start, end), _fetch_calendars(client), _fetch_tasks(client, start, end),
+        )
 
     events = [e for e in (_event_out(ev, days, tz) for ev in cal["events"]) if e]
     events.sort(key=lambda e: (not e["all_day"], e["start"], e["summary"].casefold()))
@@ -329,4 +359,5 @@ async def fetch_week(start: date) -> dict:
         "events": events,
         "items": items,
         "people": [{"id": p.get("id") or "", "name": p.get("name") or "", "color": p.get("color") or ""} for p in people],
+        "calendars": calendars,
     }

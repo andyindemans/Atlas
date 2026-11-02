@@ -1,8 +1,9 @@
-"""``/api/planner`` routes: the week in one call, meals, and ticking tasks off."""
+"""``/api/planner`` routes: the week in one call, meals, adding events and
+tasks, and ticking tasks off."""
 from __future__ import annotations
 
-from datetime import date, timedelta
-from typing import Optional
+from datetime import date, datetime, timedelta
+from typing import Literal, Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -27,11 +28,52 @@ class DoneIn(BaseModel):
     by: Optional[str] = None  # person id credited; the tasks service defaults to the assignee
 
 
+class EventIn(BaseModel):
+    """A new event, with the fields of the calendar's own form. Timed values
+    are wall-clock times as the board shows them; all-day ones are dates,
+    ``dtend`` being the day after the last."""
+
+    summary: str = Field(min_length=1, max_length=500)
+    dtstart: str  # YYYY-MM-DD or YYYY-MM-DDTHH:MM[:SS]
+    dtend: str
+    all_day: bool = False
+    description: str = ""
+    location: str = ""
+    calendar_href: Optional[str] = None  # default: the calendar's first own calendar
+    rrule: str = ""
+    color: str = ""
+
+
+class TaskIn(BaseModel):
+    """A new task, with the fields of the tasks service's own form."""
+
+    title: str = Field(min_length=1, max_length=300)
+    notes: str = Field(default="", max_length=5000)
+    assignee_id: Optional[str] = None
+    interval_value: Optional[int] = Field(default=None, ge=1, le=999)  # repeats after done
+    interval_unit: Optional[Literal["day", "week", "month"]] = None
+    due_date: Optional[date] = None
+    due_time: Optional[str] = Field(default=None, pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+
+
 def _parse_day(raw: str) -> date:
     try:
         return date.fromisoformat(raw)
     except ValueError:
         raise HTTPException(400, "Dates must be YYYY-MM-DD.")
+
+
+def _calendar_time(raw: str, all_day: bool) -> str:
+    """A date for an all-day value. A timed one gets the offset of the zone
+    the board is drawn in, so the calendar stores the instant, as it does
+    for events made in its own form."""
+    try:
+        if all_day:
+            return date.fromisoformat(raw[:10]).isoformat()
+        dt = datetime.fromisoformat(raw)
+    except ValueError:
+        raise HTTPException(400, "Times must be YYYY-MM-DD or YYYY-MM-DDTHH:MM.")
+    return (dt if dt.tzinfo else dt.replace(tzinfo=config.zone())).isoformat()
 
 
 def _suggestions(db: Session) -> list[str]:
@@ -82,6 +124,30 @@ def set_meal(day: str, data: MealIn, db: Session = Depends(get_db)):
         m.name = name
         db.commit()
     return {"ok": True, "day": d.isoformat(), "meal": name, "suggestions": _suggestions(db)}
+
+
+@router.post("/events", status_code=201)
+async def add_event(data: EventIn):
+    """Add an event in the calendar service."""
+    payload = {
+        **data.model_dump(),
+        "dtstart": _calendar_time(data.dtstart, data.all_day),
+        "dtend": _calendar_time(data.dtend, data.all_day),
+        "calendar_href": data.calendar_href or None,
+    }
+    try:
+        return await sources.calendar_call("POST", "/api/calendar/events", payload)
+    except sources.SourceError as e:
+        raise HTTPException(e.status, e.detail)
+
+
+@router.post("/tasks", status_code=201)
+async def add_task(data: TaskIn):
+    """Add a task in the tasks service."""
+    try:
+        return await sources.tasks_call("POST", "/api/tasks/items", data.model_dump(mode="json"))
+    except sources.SourceError as e:
+        raise HTTPException(e.status, e.detail)
 
 
 @router.post("/tasks/{task_id}/done")

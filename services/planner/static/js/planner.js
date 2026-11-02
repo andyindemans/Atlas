@@ -2,12 +2,13 @@
  * Planner module — the week on one page: calendar events and tasks laid out
  * per day and hour, the meal for each day underneath, and below the board
  * every task of the week split into what is done and what is still to do.
- * Backed by the FastAPI service under /api/planner, which reads the calendar
- * and tasks services and keeps the meals itself.
+ * A click on a free slot adds an event or a task there. Backed by the
+ * FastAPI service under /api/planner, which reads (and writes to) the
+ * calendar and tasks services and keeps the meals itself.
  */
 
 import {
-  ICONS, WEEKDAYS_LONG, WEEKDAYS_SHORT, MON_SHORT,
+  ICONS, WEEKDAYS_LONG, WEEKDAYS_SHORT, MON_SHORT, CAL_COLORS, RRULE_OPTIONS, UNITS,
   esc, readableTextColor, dateOf, ds, addDays, clock, hhmm, toMin,
   fmtDayShort, fmtRange, isoWeekNumber, fmtInterval,
 } from './utils.js';
@@ -22,6 +23,7 @@ const TASK_SLOT_MIN = 30;
 const EV_MIN_PX = 24, TASK_MIN_PX = 24, EV_FULL_PX = 40;
 const OVERLAP_MAX_LVL = 4;
 const ALLDAY_MIN_PX = 31, ALLDAY_MAX_PX = 112;
+const ADD_SNAP_MIN = 30, EVENT_DEFAULT_MIN = 60;
 
 // ── State ──
 
@@ -31,9 +33,14 @@ let _start = null;             // first day shown, YYYY-MM-DD
 let _loadedOn = null;          // the browser's date when the data was fetched
 let _refreshTimer = null;
 let _editingMeal = null;       // day whose meal is being typed
-let _renderDeferred = false;   // data arrived while a meal was being typed
+let _renderDeferred = false;   // data arrived while a meal was typed or an entry added
 let _positioned = false;       // initial scroll of the board done
+let _composer = null;          // the open "add an event or task" popup
 const _busy = new Set();       // item keys with a request in flight
+
+let _addKind = (() => {        // event or task: what was added last
+  try { return localStorage.getItem('planner-add-kind') === 'task' ? 'task' : 'event'; } catch { return 'event'; }
+})();
 
 let _hourPx = (() => {
   try {
@@ -103,12 +110,14 @@ async function _load() {
   return true;
 }
 
+function _holdRender() { return !!(_editingMeal || _composer); }
+
 async function _reload() {
   _setRefreshing(true);
   const current = await _load();
   _setRefreshing(false);
   if (!current) return;
-  if (_editingMeal) _renderDeferred = true;
+  if (_holdRender()) _renderDeferred = true;
   else _render();
   _scheduleRefresh();
 }
@@ -338,6 +347,7 @@ function _dayHTML(day, slot, nowMs) {
   const isToday = day === d.today;
   const withMonth = date.getDate() === 1 || day === d.days[0];
   const cls = ['pl-day', isToday && 'is-today', day < d.today && 'is-past', (date.getDay() % 6 === 0) && 'is-weekend'].filter(Boolean).join(' ');
+  const hint = _addHint();
 
   return `
     <div class="${cls}" data-day="${day}">
@@ -351,10 +361,10 @@ function _dayHTML(day, slot, nowMs) {
             ${_dayStatHTML(day)}
           </div>
         </div>
-        <div class="pl-day-allday">
+        <div class="pl-day-allday"${hint}>
           ${slot.allday.map(x => x.kind === 'ev' ? _allDayEventHTML(x.ev) : _taskChipHTML(x.it)).join('')}
         </div>
-        <div class="pl-day-grid">
+        <div class="pl-day-grid"${hint}>
           ${_layout(slot.timed).map(p => _blockHTML(p, nowMs)).join('')}
           ${isToday ? `<div class="pl-now" style="top:${_nowTop()}px"></div>` : ''}
         </div>
@@ -424,6 +434,7 @@ function _listDayHTML(day, slot, nowMs) {
         <span class="pl-ld-dn">${esc(label)}</span>
         <span class="pl-ld-dt">${weekday}${date.getDate()} ${MON_SHORT[date.getMonth()]}</span>
         ${_dayStatHTML(day)}
+        ${_addButtonHTML(day)}
       </header>
       <div class="pl-ld-entries">
         ${entries.length ? entries.map(entryHTML).join('') : '<div class="pl-ld-empty">Nothing planned</div>'}
@@ -679,7 +690,7 @@ function _editMeal(day) {
     if (_editingMeal === day) _editingMeal = null;
     const value = input.value.split(/\s+/).filter(Boolean).join(' ');
     if (save && value !== current) _saveMeal(day, value, current);
-    if (_renderDeferred && !_editingMeal) { _renderDeferred = false; _render(); }
+    if (_renderDeferred && !_holdRender()) { _renderDeferred = false; _render(); }
     else _redrawMeal(day);
   };
   input.addEventListener('keydown', (e) => {
@@ -735,6 +746,418 @@ async function _toggle(key) {
   } finally {
     _busy.delete(key);
   }
+  await _reload();
+}
+
+// ── Adding an event or a task ──
+
+const _ADD_NOUN = { event: 'an event', task: 'a task' };
+
+function _addKinds() {
+  return _data ? [!_data.calendar.disabled && 'event', !_data.tasks.disabled && 'task'].filter(Boolean) : [];
+}
+
+function _addHint() {
+  const kinds = _addKinds();
+  return kinds.length ? ` title="Click to add ${kinds.map(k => _ADD_NOUN[k]).join(' or ')}"` : '';
+}
+
+function _addButtonHTML(day) {
+  const kinds = _addKinds();
+  if (!kinds.length) return '';
+  const label = `Add ${kinds.map(k => _ADD_NOUN[k]).join(' or ')} on ${WEEKDAYS_LONG[dateOf(day).getDay()]}`;
+  return `<button class="pl-ld-add" type="button" data-act="add" data-day="${day}" title="${esc(label)}" aria-label="${esc(label)}">${ICONS.plus}</button>`;
+}
+
+function _slotAt(e) {
+  if (!_addKinds().length || e.target.closest('.pl-ev, .pl-tk, .pl-ad-ev, button, a, input')) return null;
+  const area = e.target.closest('.pl-day-grid, .pl-day-allday');
+  const day = area?.closest('.pl-day')?.dataset.day;
+  if (!day) return null;
+  if (area.classList.contains('pl-day-allday')) return { day, allDay: true };
+  const min = (e.clientY - area.getBoundingClientRect().top) * 60 / _hourPx;
+  const from = Math.floor(min / ADD_SNAP_MIN) * ADD_SNAP_MIN;
+  return { day, from: Math.max(0, Math.min(24 * 60 - ADD_SNAP_MIN, from)) };
+}
+
+function _timeValue(min) { return hhmm(min % (24 * 60)); }
+
+function _outsideWeek(day) { return _data.days.includes(day) ? '' : ` (${fmtDayShort(day)})`; }
+
+function _composerHTML(kinds, v) {
+  const d = _data;
+  const cals = d.calendars || [];
+  const me = _me();
+  const tab = (k, icon, label) => kinds.includes(k)
+    ? `<button type="button" class="pl-seg-btn" data-kind="${k}" aria-pressed="false">${icon}${label}</button>` : '';
+  const down = (src, what) => src.ok ? '' : `<div class="pl-pop-note">${ICONS.alert}<span>The ${what} ${esc(src.error || 'could not be reached')}, so adding may fail.</span></div>`;
+  return `
+    <div class="pl-pop" role="dialog" aria-modal="true" aria-label="Add to the planner">
+      <div class="pl-pop-head">
+        <div class="pl-seg">${tab('event', ICONS.calendar, 'Event')}${tab('task', ICONS.tasks, 'Task')}</div>
+        <button type="button" class="pl-nav pl-icon-btn" data-pop="close" title="Close (Esc)" aria-label="Close">${ICONS.x}</button>
+      </div>
+      <form class="pl-pop-form" novalidate autocomplete="off">
+        <input class="pl-input pl-pop-title" type="text" name="what" aria-label="Title" />
+        <div class="pl-pop-pane" data-pane="event">
+          <div class="pl-pop-row">
+            <input class="pl-input" type="date" name="ev_date" value="${v.day}" aria-label="Start date" />
+            <span class="pl-pop-sep">to</span>
+            <input class="pl-input" type="date" name="ev_date_end" value="${v.day}" aria-label="End date" />
+          </div>
+          <div class="pl-pop-row">
+            <label class="pl-switch"><input type="checkbox" name="ev_allday"${v.allDay ? ' checked' : ''} /><span class="pl-switch-track"></span>All day</label>
+          </div>
+          <div class="pl-pop-row" data-row="ev-time"${v.allDay ? ' hidden' : ''}>
+            <input class="pl-input" type="time" name="ev_start" value="${v.start}" aria-label="Start time" />
+            <span class="pl-pop-sep">–</span>
+            <input class="pl-input" type="time" name="ev_end" value="${v.end}" aria-label="End time" />
+          </div>
+          <input class="pl-input" type="text" name="ev_loc" placeholder="Location" aria-label="Location" />
+          <select class="pl-input" name="ev_rrule" aria-label="Repeat">
+            ${RRULE_OPTIONS.map(o => `<option value="${o.value}">${o.label}</option>`).join('')}
+          </select>
+          <textarea class="pl-input" name="ev_desc" rows="2" placeholder="Description" aria-label="Description"></textarea>
+          <div class="pl-pop-row">
+            <span class="pl-pop-label">Color</span>
+            <div class="pl-colors">
+              ${CAL_COLORS.map(c => `<button type="button" class="pl-color${c.hex ? '' : ' is-on'}" data-color="${c.hex}" style="--dot:${c.hex || 'var(--border)'}" title="${c.name}" aria-label="${c.name}"></button>`).join('')}
+            </div>
+          </div>
+          ${cals.length > 1 ? `
+          <div class="pl-pop-row">
+            <span class="pl-pop-label">Calendar</span>
+            <select class="pl-input" name="ev_cal" aria-label="Calendar">${cals.map(c => `<option value="${esc(c.href)}">${esc(c.name)}</option>`).join('')}</select>
+          </div>` : ''}
+          ${down(d.calendar, 'calendar')}
+        </div>
+        <div class="pl-pop-pane" data-pane="task">
+          <div class="pl-pop-row">
+            <span class="pl-pop-label">Who</span>
+            <select class="pl-input" name="tk_who" aria-label="Who">
+              <option value="">Anyone</option>
+              ${d.people.map(p => `<option value="${esc(p.id)}"${p.id === me ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="pl-pop-row">
+            <span class="pl-pop-label">Repeats</span>
+            <div class="pl-seg">
+              <button type="button" class="pl-seg-btn is-on" data-repeat="" aria-pressed="true">Once</button>
+              <button type="button" class="pl-seg-btn" data-repeat="1" aria-pressed="false">After it’s done</button>
+            </div>
+          </div>
+          <div class="pl-pop-row" data-row="tk-every" hidden>
+            <span class="pl-pop-label">Every</span>
+            <input class="pl-input pl-input-num" type="number" name="tk_n" min="1" max="999" value="1" aria-label="Every how many" />
+            <select class="pl-input" name="tk_unit" aria-label="Unit">
+              ${UNITS.map(u => `<option value="${u.value}"${u.value === 'week' ? ' selected' : ''}>${u.many}</option>`).join('')}
+            </select>
+          </div>
+          <div class="pl-pop-hint" data-row="tk-hint" hidden>The clock restarts when you tick it off, so a late chore never piles up.</div>
+          <div class="pl-pop-row">
+            <span class="pl-pop-label" data-due-label>Due</span>
+            <input class="pl-input" type="date" name="tk_date" value="${v.day}" aria-label="Due date" />
+            <input class="pl-input" type="time" name="tk_time" value="${v.taskTime}" title="Time of day (optional)" aria-label="Time of day (optional)" />
+            <button type="button" class="pl-btn pl-btn-ghost" data-pop="whenever">Whenever</button>
+          </div>
+          <textarea class="pl-input" name="tk_notes" rows="2" maxlength="5000" placeholder="Notes (optional)" aria-label="Notes"></textarea>
+          ${down(d.tasks, 'tasks service')}
+        </div>
+        <div class="pl-pop-actions">
+          <button type="button" class="pl-btn" data-pop="close">Cancel</button>
+          <button type="submit" class="pl-btn pl-btn-primary">${ICONS.plus}Add</button>
+        </div>
+      </form>
+    </div>`;
+}
+
+function _openComposer(slot, anchor = null) {
+  const kinds = _addKinds();
+  if (!kinds.length) return;
+  _closeComposer();
+  let from = slot.from;
+  if (from == null) {
+    const h = new Date().getHours();
+    from = slot.day === _todayLocal() && h < 23 ? (h + 1) * 60 : 9 * 60;
+  }
+  const overlay = document.createElement('div');
+  overlay.className = 'pl-pop-overlay';
+  overlay.innerHTML = _composerHTML(kinds, {
+    day: slot.day,
+    allDay: !!slot.allDay,
+    start: _timeValue(from),
+    end: _timeValue(Math.min(24 * 60, from + EVENT_DEFAULT_MIN)),
+    taskTime: slot.from != null ? hhmm(slot.from) : '',
+  });
+  document.body.appendChild(overlay);
+  const form = overlay.querySelector('form');
+  const c = _composer = {
+    kind: '', day: slot.day, color: '', repeats: false, saving: false, overlay, form, anchor,
+    prevStart: from, timePicked: slot.from != null,
+  };
+  _setKind(kinds.includes(_addKind) ? _addKind : kinds[0]);
+
+  let downOutside = false;
+  overlay.addEventListener('pointerdown', (e) => { downOutside = e.target === overlay; });
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) { if (downOutside) _cancelComposer(); return; }
+    const b = e.target.closest('button');
+    if (!b || b.type === 'submit') return;
+    if (b.dataset.pop === 'close') { _cancelComposer(); return; }
+    if (b.dataset.kind) _setKind(b.dataset.kind);
+    else if (b.dataset.repeat != null) _setRepeats(!!b.dataset.repeat);
+    else if (b.dataset.color != null) {
+      c.color = b.dataset.color;
+      overlay.querySelectorAll('.pl-color').forEach(x => x.classList.toggle('is-on', x === b));
+    } else if (b.dataset.pop === 'whenever') {
+      form.tk_date.value = '';
+      form.tk_time.value = '';
+    }
+    _placeComposer();
+    _drawGhost();
+  });
+  form.addEventListener('input', (e) => _composerInput(e.target));
+  form.addEventListener('change', (e) => _composerInput(e.target));
+  form.addEventListener('submit', (e) => { e.preventDefault(); _submitComposer(); });
+  c.onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); _cancelComposer(); } };
+  document.addEventListener('keydown', c.onKey, true);
+
+  _placeComposer();
+  _drawGhost();
+  form.what.focus({ preventScroll: true });
+}
+
+function _closeComposer() {
+  const c = _composer;
+  if (!c) return;
+  _composer = null;
+  c.overlay.remove();
+  document.removeEventListener('keydown', c.onKey, true);
+}
+
+function _cancelComposer() {
+  if (!_composer) return;
+  _closeComposer();
+  if (_renderDeferred && !_holdRender()) { _renderDeferred = false; _render(); }
+  else _drawGhost();
+}
+
+function _setKind(kind) {
+  const c = _composer;
+  if (!c || kind === c.kind) return;
+  const f = c.form;
+  if (c.kind === 'event') {
+    if (f.ev_date.value) f.tk_date.value = f.ev_date.value;
+    if (f.ev_allday.checked) f.tk_time.value = '';
+    else if (c.timePicked) f.tk_time.value = f.ev_start.value;
+  } else if (c.kind === 'task') {
+    if (f.tk_date.value) {
+      f.ev_date.value = f.tk_date.value;
+      if (f.ev_date_end.value < f.ev_date.value) f.ev_date_end.value = f.ev_date.value;
+    }
+    const t = toMin(f.tk_time.value);
+    if (t != null) {
+      const s = toMin(f.ev_start.value), e = toMin(f.ev_end.value);
+      const dur = s != null && e != null && (e || 24 * 60) > s ? (e || 24 * 60) - s : EVENT_DEFAULT_MIN;
+      f.ev_allday.checked = false;
+      f.ev_start.value = f.tk_time.value;
+      f.ev_end.value = _timeValue(Math.min(24 * 60, t + dur));
+      c.prevStart = t;
+      _syncAllDay();
+    }
+  }
+  c.kind = kind;
+  c.overlay.querySelectorAll('[data-kind]').forEach(b => {
+    b.classList.toggle('is-on', b.dataset.kind === kind);
+    b.setAttribute('aria-pressed', String(b.dataset.kind === kind));
+  });
+  c.overlay.querySelectorAll('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== kind; });
+  f.what.maxLength = kind === 'event' ? 500 : 300;
+  f.what.placeholder = kind === 'event' ? 'Add a title' : 'What needs doing?';
+}
+
+function _setRepeats(on) {
+  const c = _composer;
+  const o = c.overlay;
+  c.repeats = on;
+  o.querySelectorAll('[data-repeat]').forEach(b => {
+    b.classList.toggle('is-on', !!b.dataset.repeat === on);
+    b.setAttribute('aria-pressed', String(!!b.dataset.repeat === on));
+  });
+  o.querySelector('[data-row="tk-every"]').hidden = !on;
+  o.querySelector('[data-row="tk-hint"]').hidden = !on;
+  o.querySelector('[data-pop="whenever"]').hidden = on;
+  o.querySelector('[data-due-label]').textContent = on ? 'Next time' : 'Due';
+  if (on && !c.form.tk_date.value) c.form.tk_date.value = c.day;
+}
+
+function _syncAllDay() {
+  const c = _composer;
+  c.overlay.querySelector('[data-row="ev-time"]').hidden = c.form.ev_allday.checked;
+}
+
+function _composerInput(el) {
+  const c = _composer;
+  if (!c) return;
+  const f = c.form;
+  if (el.name === 'ev_start' || el.name === 'ev_end' || el.name === 'tk_time') c.timePicked = true;
+  if (el.name === 'ev_allday') {
+    _syncAllDay();
+    _placeComposer();
+  } else if (el.name === 'ev_date' || el.name === 'ev_date_end') {
+    if (f.ev_date_end.value < f.ev_date.value) f.ev_date_end.value = f.ev_date.value;
+  } else if (el.name === 'ev_start') {
+    // Moving the start keeps the length, as in the calendar's own form.
+    const s = toMin(f.ev_start.value), e = toMin(f.ev_end.value);
+    if (s != null && c.prevStart != null && e != null && f.ev_date.value === f.ev_date_end.value) {
+      const end = e || 24 * 60;
+      const dur = end > c.prevStart ? end - c.prevStart : EVENT_DEFAULT_MIN;
+      f.ev_end.value = _timeValue(Math.min(24 * 60, s + dur));
+    }
+    c.prevStart = s;
+  }
+  _drawGhost();
+}
+
+function _placeComposer() {
+  const c = _composer;
+  if (!c) return;
+  const pop = c.overlay.querySelector('.pl-pop');
+  if (_compact.matches) { pop.style.left = pop.style.top = ''; return; }
+  const gap = 8, vw = window.innerWidth, vh = window.innerHeight;
+  const w = pop.offsetWidth, h = pop.offsetHeight;
+  let left = (vw - w) / 2, top = (vh - h) / 2;
+  if (c.anchor?.col?.isConnected) {
+    const col = c.anchor.col.getBoundingClientRect();
+    left = col.right + gap + w <= vw - gap ? col.right + gap : col.left - gap - w;
+    if (left < gap) left = (vw - w) / 2;
+    top = c.anchor.y - 48;
+  }
+  pop.style.left = `${Math.max(gap, Math.min(vw - w - gap, left))}px`;
+  pop.style.top = `${Math.max(gap, Math.min(vh - h - gap, top))}px`;
+}
+
+function _drawGhost() {
+  document.querySelectorAll('.pl-ghost').forEach(el => el.remove());
+  const c = _composer;
+  if (!c || _compact.matches || !document.querySelector('.pl-week')) return;
+  const f = c.form;
+  const title = f.what.value.trim();
+  const pieces = [];
+  let color;
+  if (c.kind === 'event') {
+    const d1 = f.ev_date.value;
+    const d2 = f.ev_date_end.value > d1 ? f.ev_date_end.value : d1;
+    const s = toMin(f.ev_start.value);
+    let e = toMin(f.ev_end.value);
+    if (e === 0 && d1 === d2) e = 24 * 60;
+    for (const day of _data.days) {
+      if (!d1 || day < d1 || day > d2) continue;
+      if (f.ev_allday.checked) pieces.push({ day });
+      else if (s != null && e != null) {
+        const from = day === d1 ? s : 0, to = day === d2 ? e : 24 * 60;
+        if (to > from) pieces.push({ day, from, to, time: day === d1 ? `${f.ev_start.value}–${f.ev_end.value}` : '' });
+      }
+    }
+    const cals = _data.calendars || [];
+    color = _color(c.color) || _color((cals.find(x => x.href === f.ev_cal?.value) || cals[0])?.color);
+  } else {
+    const day = f.tk_date.value, t = toMin(f.tk_time.value);
+    if (_data.days.includes(day)) pieces.push(t == null ? { day } : { day, from: t, to: Math.min(24 * 60, t + TASK_SLOT_MIN), time: f.tk_time.value });
+    color = _color(_data.people.find(p => p.id === f.tk_who.value)?.color);
+  }
+  const pxPerMin = _hourPx / 60;
+  for (const p of pieces) {
+    const col = document.querySelector(`.pl-day[data-day="${p.day}"]`);
+    if (!col) continue;
+    const el = document.createElement('div');
+    el.className = `pl-ghost${title ? '' : ' is-untitled'}`;
+    if (color) el.style.setProperty('--c', color);
+    el.innerHTML = `${p.time ? `<span class="pl-ghost-time">${esc(p.time)}</span> ` : ''}<span class="pl-ghost-name">${esc(title || '(No title)')}</span>`;
+    if (p.from == null) {
+      const strip = col.querySelector('.pl-day-allday');
+      strip.prepend(el);
+      strip.scrollTop = 0;
+    } else {
+      el.style.top = `${p.from * pxPerMin}px`;
+      el.style.minHeight = `${Math.max(EV_MIN_PX, (p.to - p.from) * pxPerMin - 2)}px`;
+      col.querySelector('.pl-day-grid').appendChild(el);
+    }
+  }
+}
+
+function _eventRequest(f, summary) {
+  const d1 = f.ev_date.value;
+  if (!d1) return { error: 'Pick a date', focus: f.ev_date };
+  const d2 = f.ev_date_end.value > d1 ? f.ev_date_end.value : d1;
+  const allDay = f.ev_allday.checked;
+  let dtstart = d1, dtend = addDays(d2, 1); // all day: the day after the last
+  if (!allDay) {
+    const s = f.ev_start.value || '09:00', e = f.ev_end.value || '10:00';
+    const endDay = d1 === d2 && e === '00:00' ? addDays(d2, 1) : d2;
+    if (`${endDay}T${e}` <= `${d1}T${s}`) return { error: 'The end must be after the start', focus: f.ev_end };
+    dtstart = `${d1}T${s}`;
+    dtend = `${endDay}T${e}`;
+  }
+  return {
+    path: '/events',
+    body: {
+      summary, dtstart, dtend, all_day: allDay,
+      location: f.ev_loc.value.trim(),
+      description: f.ev_desc.value,
+      rrule: f.ev_rrule.value,
+      color: _composer.color,
+      calendar_href: f.ev_cal?.value || (_data.calendars || [])[0]?.href || null,
+    },
+    done: `Event added: ${summary}${_outsideWeek(d1)}`,
+  };
+}
+
+function _taskRequest(f, title) {
+  const repeats = _composer.repeats;
+  const n = parseInt(f.tk_n.value, 10);
+  if (repeats && !(n >= 1 && n <= 999)) return { error: 'Repeat every 1 to 999', focus: f.tk_n };
+  const due = f.tk_date.value;
+  return {
+    path: '/tasks',
+    body: {
+      title,
+      notes: f.tk_notes.value,
+      assignee_id: f.tk_who.value || null,
+      interval_value: repeats ? n : null,
+      interval_unit: repeats ? f.tk_unit.value : null,
+      due_date: due || null,
+      due_time: (due && f.tk_time.value) || null,
+    },
+    // A repeating one without a date is due today (the tasks service sets it).
+    done: due || repeats ? `Task added: ${title}${due ? _outsideWeek(due) : ''}` : `Task added: ${title}. With no due date it is only listed in Tasks.`,
+  };
+}
+
+async function _submitComposer() {
+  const c = _composer;
+  if (!c || c.saving) return;
+  const f = c.form;
+  const title = f.what.value.trim();
+  if (!title) { toast('Add a title first'); f.what.focus(); return; }
+  const req = c.kind === 'event' ? _eventRequest(f, title) : _taskRequest(f, title);
+  if (req.error) { toast(req.error); req.focus.focus(); return; }
+  const btn = f.querySelector('[type="submit"]');
+  c.saving = true;
+  btn.disabled = true;
+  try {
+    await api(req.path, { method: 'POST', body: JSON.stringify(req.body) });
+  } catch (e) {
+    c.saving = false;
+    btn.disabled = false;
+    toast(`Could not add “${title}”: ${e.message}`);
+    return;
+  }
+  _addKind = c.kind;
+  try { localStorage.setItem('planner-add-kind', c.kind); } catch { /* private mode */ }
+  if (_composer === c) _closeComposer();
+  _renderDeferred = false;
+  toast(req.done);
   await _reload();
 }
 
@@ -795,6 +1218,8 @@ async function init() {
     if (link) { e.preventDefault(); _openService(link.dataset.open, link.getAttribute('href')); return; }
     const check = e.target.closest('.pl-check[data-key]');
     if (check) { if (!check.disabled) _toggle(check.dataset.key); return; }
+    const slot = _slotAt(e);
+    if (slot) { _openComposer(slot, { col: e.target.closest('.pl-day'), y: e.clientY }); return; }
     const act = e.target.closest('[data-act]');
     if (!act || act.disabled) return;
     switch (act.dataset.act) {
@@ -804,23 +1229,27 @@ async function init() {
       case 'zoom-in': _zoom(ZOOM_STEP); break;
       case 'zoom-out': _zoom(-ZOOM_STEP); break;
       case 'meal': _editMeal(act.dataset.day); break;
+      case 'add': _openComposer({ day: act.dataset.day }); break;
       case 'retry': _reload(); break;
     }
   });
 
   document.addEventListener('keydown', (e) => {
-    if (!_data || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, textarea, select')) return;
+    if (!_data || _composer || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, textarea, select')) return;
     if (e.key === 'ArrowLeft') _go(-1);
     else if (e.key === 'ArrowRight') _go(1);
     else if (e.key === 't' || e.key === 'T') _go(0);
   });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !_editingMeal) _reload(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !_holdRender()) _reload(); });
   let resizeFrame = 0;
-  window.addEventListener('resize', () => { cancelAnimationFrame(resizeFrame); resizeFrame = requestAnimationFrame(_fitAllDay); });
+  window.addEventListener('resize', () => {
+    cancelAnimationFrame(resizeFrame);
+    resizeFrame = requestAnimationFrame(() => { _fitAllDay(); _placeComposer(); });
+  });
   // Turning a phone (or resizing) can switch between the board and the list.
   _compact.addEventListener('change', () => {
     _positioned = false;
-    if (_editingMeal) _renderDeferred = true;
+    if (_holdRender()) _renderDeferred = true;
     else if (_data) _render();
   });
   setInterval(_tick, CLOCK_MS);

@@ -212,7 +212,7 @@ services:
     build:
       context: ../services/planner
       dockerfile: Dockerfile
-    image: atlas/planner:0.3.0
+    image: atlas/planner:0.4.0
     container_name: planner
     user: "${APP_UID}:${APP_GID}"
     depends_on:

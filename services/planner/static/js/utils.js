@@ -17,8 +17,39 @@ export const ICONS = {
   shrink: `<svg ${S}><path d="M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3"/></svg>`,
   chevronLeft: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>',
   chevronRight: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>',
-  big: (name) => (ICONS[name] || '').replace('width="14" height="14"', 'width="28" height="28"').replace('stroke-width="2"', 'stroke-width="1.5"'),
+  plus: `<svg ${S}><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
+  x: `<svg ${S}><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
+  big:(name) => (ICONS[name] || '').replace('width="14" height="14"', 'width="28" height="28"').replace('stroke-width="2"', 'stroke-width="1.5"'),
 };
+
+// The choices of the calendar's and the tasks service's own forms, offered
+// again when adding from the board (keep them in step with those services).
+export const CAL_COLORS = [
+  { name: 'default', hex: '' },
+  { name: 'red',     hex: '#f0b5ba' },
+  { name: 'orange',  hex: '#e8ccb2' },
+  { name: 'yellow',  hex: '#f2dfbd' },
+  { name: 'green',   hex: '#cce0bc' },
+  { name: 'blue',    hex: '#b0d7f7' },
+  { name: 'purple',  hex: '#e2bcee' },
+  { name: 'teal',    hex: '#abdbe0' },
+  { name: 'pink',    hex: '#f0b5cc' },
+];
+
+export const RRULE_OPTIONS = [
+  { value: '', label: 'Does not repeat' },
+  { value: 'FREQ=DAILY', label: 'Daily' },
+  { value: 'FREQ=WEEKLY', label: 'Weekly' },
+  { value: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR', label: 'Weekdays' },
+  { value: 'FREQ=MONTHLY', label: 'Monthly' },
+  { value: 'FREQ=YEARLY', label: 'Yearly' },
+];
+
+export const UNITS = [
+  { value: 'day', many: 'days' },
+  { value: 'week', many: 'weeks' },
+  { value: 'month', many: 'months' },
+];
 
 export function esc(s) {
   return String(s == null ? '' : s)
