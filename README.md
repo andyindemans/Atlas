@@ -75,6 +75,46 @@ docker exec -i postgres psql -U postgres -q -o /dev/null < atlas-backup.sql
 ```
 The two errors about the role `postgres` (it cannot be dropped and already exists) are expected.
 
+## Moving Paperless to a new server
+
+Paperless does not use PostgreSQL, so the backup above leaves it out. Its database and search index are in `PAPERLESS_DATA_DIR` and the documents are in `PAPERLESS_MEDIA_DIR` (both set in `scripts/.env`). To move Paperless, use its exporter and importer. They pack the documents, metadata, users, settings and workflows into one zip file. Move the other services with the database backup above.
+
+Before you start:
+- Run the same Paperless version on both servers, i.e. the image tag in `compose/compose-documents.yaml`. Do not update Paperless between the export and the import: the importer only warns about a version mismatch, but the import can then fail.
+- Each server needs free space of about three times the size of `Storage/Paperless/Media`. The zip is built inside the container, copied out, and unpacked again for the import.
+- The zip contains every document, so keep it as safe as the documents themselves. If Paperless fetches mail, add `--passphrase '<passphrase>'` to the export command so the mail account passwords are encrypted in the zip. The import then needs the same `--passphrase`.
+
+### Export on the old server
+
+Make sure `Storage/Paperless/Consume` is empty, because files waiting there are not exported. Do not add documents once the export has started: anything added after it stays on the old server.
+```bash
+docker exec paperless-ngx document_exporter /usr/src/paperless/export --zip --zip-name paperless-export
+docker cp paperless-ngx:/usr/src/paperless/export/paperless-export.zip .
+docker exec paperless-ngx rm /usr/src/paperless/export/paperless-export.zip
+```
+`/usr/src/paperless/export` is not mapped to a folder on the host, so `docker cp` copies the zip out of the container. The last command frees the space the zip took inside the container. Copy `paperless-export.zip` to the new server, for example with `scp`.
+
+### Import on the new server
+
+1. Set up the server as described at the top of this README, with a `.env`. Copying the old server's `.env` is easiest. Run `./start.sh`, wait until `paperless-ngx` is healthy (`docker ps`), and leave `Storage/Paperless/Consume` empty until the import is done.
+2. Delete the admin account that Paperless created from `PAPERLESS_ADMIN_USER`. The importer restores the old server's users under their old database IDs. A same-named account with a different ID makes the import fail.
+   ```bash
+   docker exec -u paperless paperless-ngx python3 manage.py shell -c "from django.contrib.auth.models import User; User.objects.exclude(username__in=['consumer', 'AnonymousUser']).delete()"
+   ```
+3. Copy the zip into the container, import it, and delete it from the container again:
+   ```bash
+   docker cp paperless-export.zip paperless-ngx:/usr/src/paperless/export/
+   docker exec paperless-ngx document_importer /usr/src/paperless/export/paperless-export.zip
+   docker exec paperless-ngx rm /usr/src/paperless/export/paperless-export.zip
+   ```
+   The importer copies the documents into `Storage/Paperless/Media` and rebuilds the search index. The documents do not go through the consumer again, so OCR and the LLM enrichment are not repeated. If the importer warns about existing users or documents, the Paperless it imported into was not empty.
+4. Sign in to Paperless with your account from the old server. Users, passwords and permissions come from the export, so `PAPERLESS_ADMIN_PASSWORD` no longer applies.
+5. API tokens are not in the export, so create new ones:
+   - In My Profile, generate a token, put it in `PAPERLESS_TOKEN` in `.env`, and run `./start.sh` again. Without this step the LLM enrichment cannot reach Paperless.
+   - Give each Paperless app and integration a new token as well (see [Paperless apps](#paperless-apps)).
+
+Keep the old server's `Storage/Paperless` until you have checked the documents on the new server.
+
 
 # Sign-in
 
