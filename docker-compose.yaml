@@ -48,7 +48,7 @@ services:
   ollama:
     extends:
       file: ./compose/compose-services.yaml
-      service: ollama
+      service: ollama-gpu-${OLLAMA_GPU:-none}
 
   ollama-init:
     extends:

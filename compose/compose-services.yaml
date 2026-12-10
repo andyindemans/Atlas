@@ -53,6 +53,26 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  # GPU variants of ollama. docker-compose.yaml runs ollama-gpu-${OLLAMA_GPU},
+  # so OLLAMA_GPU in .env picks one; anything without a variant here fails with
+  # 'service "ollama-gpu-<value>" not found'.
+  ollama-gpu-none:
+    extends:
+      service: ollama
+
+  # Hands the host's NVIDIA GPU(s) to Ollama. Needs the NVIDIA Container
+  # Toolkit on the host; without it Docker refuses to create this container.
+  ollama-gpu-nvidia:
+    extends:
+      service: ollama
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
   # One-shot sidecar: makes sure every model in OLLAMA_PRELOAD_MODELS is on disk,
   # then exits. Runs on every `up`, but only downloads what is missing.
   ollama-init:
