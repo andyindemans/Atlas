@@ -108,11 +108,12 @@ services:
       - PGUSER=postgres
       - PGDATABASE=postgres
       - PGPASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
-      - ATLAS_DATABASES=calendar tasks overview planner keycloak
+      - ATLAS_DATABASES=calendar tasks overview planner cookbook keycloak
       - CALENDAR_DB_PASSWORD=${CALENDAR_DB_PASSWORD:?CALENDAR_DB_PASSWORD must be set in .env}
       - TASKS_DB_PASSWORD=${TASKS_DB_PASSWORD:?TASKS_DB_PASSWORD must be set in .env}
       - OVERVIEW_DB_PASSWORD=${OVERVIEW_DB_PASSWORD:?OVERVIEW_DB_PASSWORD must be set in .env}
       - PLANNER_DB_PASSWORD=${PLANNER_DB_PASSWORD:?PLANNER_DB_PASSWORD must be set in .env}
+      - COOKBOOK_DB_PASSWORD=${COOKBOOK_DB_PASSWORD:?COOKBOOK_DB_PASSWORD must be set in .env}
       - KEYCLOAK_DB_PASSWORD=${KEYCLOAK_DB_PASSWORD:?KEYCLOAK_DB_PASSWORD must be set in .env}
     entrypoint: ["/bin/bash", "/usr/local/bin/provision.sh"]
     restart: "no"

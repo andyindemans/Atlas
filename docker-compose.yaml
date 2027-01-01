@@ -75,6 +75,11 @@ services:
       file: ./compose/compose-services.yaml
       service: planner
 
+  cookbook:
+    extends:
+      file: ./compose/compose-services.yaml
+      service: cookbook
+
   home:
     extends:
       file: ./compose/compose-services.yaml

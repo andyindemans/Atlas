@@ -60,16 +60,16 @@ docker-compose --version
 
 # Data and backups
 
-The Calendar, Tasks, Overview and Planner services, and Keycloak, store their data in the `postgres` service (`compose/compose-core.yaml`). Each service has its own database and login role, with the passwords from `.env`. PostgreSQL publishes no ports and is only reachable from the other containers.
+The Calendar, Tasks, Overview, Planner and Cookbook services, and Keycloak, store their data in the `postgres` service (`compose/compose-core.yaml`). Each service has its own database and login role, with the passwords from `.env`. PostgreSQL publishes no ports and is only reachable from the other containers.
 
-Back up all five databases into one file:
+Back up all six databases into one file:
 ```bash
 docker exec postgres pg_dumpall -U postgres --clean --if-exists > atlas-backup.sql
 ```
 
 Restore such a file over the current data:
 ```bash
-docker stop calendar tasks overview planner oauth2-proxy keycloak
+docker stop calendar tasks overview planner cookbook oauth2-proxy keycloak
 docker exec -i postgres psql -U postgres -q -o /dev/null < atlas-backup.sql
 ./start.sh
 ```

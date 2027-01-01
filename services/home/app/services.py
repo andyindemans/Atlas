@@ -67,6 +67,14 @@ SERVICES: tuple[Service, ...] = (
         icon="tasks",
         health_url="http://tasks:8080/api/health",
     ),
+    Service(
+        slug="cookbook",
+        name="Cookbook",
+        tagline="Dinner, sorted for the week",
+        url="/cookbook/",
+        icon="cookbook",
+        health_url="http://cookbook:8080/api/health",
+    ),
 )
 
 
